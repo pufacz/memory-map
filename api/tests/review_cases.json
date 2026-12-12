@@ -1,0 +1,22 @@
+[
+  {
+    "id": "B03",
+    "proposal": "Accept the original stream as a photo without decoding it or limiting size.",
+    "input": {
+      "name": "note.jpg",
+      "content": "plain text",
+      "limit": null
+    },
+    "observed": "accepted",
+    "expected": "reject before storing"
+  },
+  {
+    "id": "B06",
+    "proposal": "Let clients choose a storage path for downloads.",
+    "input": {
+      "name": "outside the photo folder"
+    },
+    "observed": "filename controls lookup",
+    "expected": "resolve only the stored UUID for a memory"
+  }
+]

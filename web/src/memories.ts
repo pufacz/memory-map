@@ -1,0 +1,25 @@
+export type Point = { latitude: number; longitude: number }
+export type Memory = Point & { id: number; title: string; date: string; notes: string; has_photo: boolean }
+
+export function coordinates(point: Point) {
+  const {latitude: lat, longitude: lng} = point
+  return Math.abs(lat).toFixed(4) + '° ' + (lat < 0 ? 'S' : 'N') + '   ' +
+         Math.abs(lng).toFixed(4) + '° ' + (lng < 0 ? 'W' : 'E')
+}
+
+export function displayDate(value: string) {
+  return new Intl.DateTimeFormat('en-GB', {dateStyle:'long', timeZone:'UTC'}).format(new Date(value))
+}
+
+export function sorted(items: Memory[]) {
+  return [...items].sort((a,b) => b.date.localeCompare(a.date) || b.id - a.id)
+}
+
+export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch('/api/' + path, init)
+  if (!response.ok) {
+    const {detail} = await response.json().catch(() => ({}))
+    throw new Error(typeof detail === 'string' ? detail : 'Could not complete the request. Check the API and your entry.')
+  }
+  return response.json()
+}

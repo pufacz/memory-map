@@ -1,0 +1,40 @@
+# Memory Map
+
+A private, local map journal for synthetic data. Pick a point, enter a title, date and notes, then optionally attach one JPEG or PNG. The journal shows the latest 500 entries. A saved entry can receive a photo later. A failed upload leaves the entry available for retry.
+
+## Run locally
+
+Use Node 24+, npm, uv with Python 3.12 and GNU Make. Run commands at the repository root in separate terminals after installing dependencies.
+
+```sh
+npm ci --prefix web
+uv sync --locked --directory api
+uv sync --locked --directory media
+make fixtures
+```
+
+1. Start the API with `uv run --directory api uvicorn main:app --host 127.0.0.1 --port 8000`. It upgrades the SQLite schema on startup. See [interactive API docs](http://127.0.0.1:8000/docs).
+2. Start the UI with `npm --prefix web run dev` and open [Memory Map](http://127.0.0.1:5173). Vite proxies /api to the local backend. On Windows PowerShell use npm.cmd if scripts are disabled.
+3. Pick a location or pan with the arrow keys and press **Pin map centre**. Try a generated photo from `data/fixtures`. Select **All memories** to reopen an entry.
+
+Local browsing uses [OpenStreetMap standard tiles](https://operations.osmfoundation.org/policies/tiles/) with attribution. The tile service sees requested map regions. Use light interactive browsing only. Set VITE_OFFLINE=1 to disable tile requests. Browser tests use this mode with a fresh database and the real Leaflet map.
+
+## Verify
+
+Install the single browser once with `cd web` and `npx playwright install chromium --only-shell`, then return to the root. Run `make check`. On this lab's Windows workstation `quick-check.cmd` also locates the adjacent Make and browser installations without changing global settings.
+
+| Area | Command from its directory |
+| --- | --- |
+| web | npm run check |
+| api | uv run pytest |
+| media | uv run pytest |
+
+Use `make e2e` to regenerate the fixtures and run only Chromium on ports 4173 and 8173. For a schema change run `uv run alembic revision --autogenerate -m "description"` in api, review the migration and exercise both directions on disposable data.
+
+## Boundaries and baseline
+
+Keep this unauthenticated lab on loopback. SQLite and uploads live under ignored data/ or MEMORY_DATA. No client data or personal images. Photo validation limits accepted files to 8 MiB and 24 megapixels. P1 retains original bytes including EXIF until F03. Fixtures are original drawings generated with Pillow, with synthetic GPS, timestamp and orientation. No external photos or licences are required.
+
+The baseline intentionally ignores orientation (B01, rotated.jpg), reverses coordinates in GET /memories/near (B04) and skips entries on later pages (B05). The near radius uses decimal degrees. For B03 and B06 use the inert review cases in api/tests/review_cases.json. The live API rejects invalid uploads and uses server-generated storage keys. Do not deploy the baseline.
+
+Later product changes start with GitHub issues. Keep the two baseline tags immutable.
