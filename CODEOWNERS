@@ -1,0 +1,9 @@
+/web/ @lab-owner
+/.github/instructions/team/web.instructions.md @lab-owner
+/.github/skills/team-web-*/ @lab-owner
+/api/ @lab-owner
+/.github/instructions/team/api.instructions.md @lab-owner
+/.github/skills/team-api-*/ @lab-owner
+/media/ @lab-owner
+/.github/instructions/team/media.instructions.md @lab-owner
+/.github/skills/team-media-*/ @lab-owner

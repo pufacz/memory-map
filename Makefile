@@ -1,6 +1,6 @@
 .PHONY: check api media web e2e fixtures
 
-check: api media web e2e
+check: drift api media web e2e
 
 api media:
 	uv run --locked --directory $@ ruff check .
@@ -14,3 +14,7 @@ fixtures:
 
 e2e: fixtures
 	npm --prefix web run e2e
+
+.PHONY: drift
+drift:
+	python scripts/gp.py check

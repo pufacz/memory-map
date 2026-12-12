@@ -38,3 +38,11 @@ Keep this unauthenticated lab on loopback. SQLite and uploads live under ignored
 The baseline intentionally ignores orientation (B01, rotated.jpg), reverses coordinates in GET /memories/near (B04) and skips entries on later pages (B05). The near radius uses decimal degrees. For B03 and B06 use the inert review cases in api/tests/review_cases.json. The live API rejects invalid uploads and uses server-generated storage keys. Do not deploy the baseline.
 
 Later product changes start with GitHub issues. Keep the two baseline tags immutable.
+
+## Golden path v1.0
+
+The local history records the walking skeleton at `baseline-0` and adoption at `baseline-1`. Run `python scripts/gp.py report` to see the three team overlays and any drift. Compare with the independent distribution from the app root using `uv run --project ../golden-path/tools/gp gp check`.
+
+The Web, API and Media teams share a repository so cross-area tickets can be tested and reviewed in one PR. Each owns its AGENTS.md, team instructions and team skills. Replace the local CODEOWNERS stand-in `@lab-owner` with verified owners before enabling GitHub review. Shared files change via the distribution. The issue forms capture readiness, the PR template records AI assistance and reviewers verify the tests and scope.
+
+Keep live Copilot use on hold until P0 passes. For a future authorised CLI exercise, use `python scripts/test_writer.py "Write a regression test for the linked issue"` with the real CLI on PATH. The launcher sets GP_AGENT for hook enforcement. The security reviewer profile has read and search tools only. Guard decisions are recorded under .github/hooks/logs without prompt contents. Hook timeouts and commands executing project code can bypass these checks. Use disposable, synthetic workspaces and independent network controls.

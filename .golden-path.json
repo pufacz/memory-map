@@ -1,0 +1,47 @@
+{
+  "areas": {
+    "api": "python",
+    "media": "python",
+    "web": "ts"
+  },
+  "fixed": {
+    ".github/ISSUE_TEMPLATE/bug.yml": "447a24b21e05c56b53dc4e73aa076a4e76b7a545f64215dab03c24ad7b165397",
+    ".github/ISSUE_TEMPLATE/feature.yml": "bddb531c0acad27e51aed9052628f17e103cd08303b6930a83175291098c5c79",
+    ".github/agents/security-reviewer.md": "96cc880beab66d06ba16679dc1c489ab5dbd70b6bb9fe1444e7755dc0b0836d8",
+    ".github/agents/test-writer.md": "92d1b8d3a010c54caecb9ff654abbd927ccc5f818ff220dea80a4a3730172e16",
+    ".github/copilot-instructions.md": "2b3f1ab81178892c83df15ccb5987e503a9035b868ad496f26d4d9395a08d861",
+    ".github/hooks/.gitignore": "96731671afe640d782dff36b82a3ad8d1ce0ebe4a7b174f6506f251395941e2f",
+    ".github/hooks/guardrails.json": "c8d8a28bf07cc54373ccf04eaa27615cbc0158c50f272a640f1a92e0aff14653",
+    ".github/hooks/scripts/guard.py": "22754ce665d60c4ffc7a129170b3af5ce486b03da2ab6aff9b85c9eb3246cfe9",
+    ".github/instructions/security.instructions.md": "d156f17cd0be862e0a535d516d5d66064c5cfca03f6f17428b5f1199f20b403c",
+    ".github/instructions/tests.instructions.md": "a8404728da22492ac68b1508b93dc38a1e1a48399ec0e9e2082802664d8ca73f",
+    ".github/prompts/draft-adr.prompt.md": "aca79eda9a1b59b2d822b40665065e86481631141a68c97827cf76826d6c5411",
+    ".github/prompts/explain-area.prompt.md": "5fa2614d4dd141483b52c62c7d282ae3b077dff1d40e67088365d2fe2ec6a4f2",
+    ".github/pull_request_template.md": "d5c82c2c9fcb9e5b120c4850132da6c8062a30ede30ba22099c278f8a542d2f1",
+    ".github/skills/bugfix-from-issue/SKILL.md": "314ff10b314372785a2f490e0ddd3af7bacff8c66c2b751e69dad12f87e8bfbe",
+    ".github/skills/feature-from-issue/SKILL.md": "7da665fa850009b30c2f006c54a3dff7fc809c79ce5752094e1e42c3fac90d1a",
+    ".github/skills/release-notes/SKILL.md": "38eedfb2fb3ed4cf095f5be7f5002656c950b02381177301efe07871b40ee8f3",
+    ".github/skills/triage-issue/SKILL.md": "03dfa3d40a2686ab44d361f667bedfb07361da7bf7de963e22a823775b7c3594",
+    ".github/skills/write-e2e-test/SKILL.md": "59587bae41ffd1e8dbb9950754d4f41db53caecdf0ceeef176a4fb6c9b97333d",
+    ".github/workflows/ci.yml": "891722ca6b0c4626d1536963a072f18b40669851dda66102d95563de4b8a0a41",
+    ".github/workflows/copilot-setup-steps.yml": "b1fecb638dce76d0cf9278c487be41a5c70d3f5b565af597222174113f139d54",
+    ".github/workflows/golden-path-check.yml": "993b2cf593a731a318fe7a01daefe83f102057278d217a14f5e400957c71c1ae",
+    "Makefile": "ab20e4ce98fa9105f7bdc12bb588afcf6c39d8280950ee19786d3706fd2c2d4c",
+    "scripts/gp.py": "acc07ec6c94f47fcb0239db384176fa07f9b5611c6e72ead19d93dd760801965",
+    "scripts/test_writer.py": "81cffcabe66a3930f01a9ac7acc8bcc6e8d4f2ac2d2101db8e3901c10d71e2fb"
+  },
+  "overlays": [
+    "CODEOWNERS",
+    "web/AGENTS.md",
+    ".github/instructions/team/web.instructions.md",
+    ".github/skills/team-web-*/**",
+    "api/AGENTS.md",
+    ".github/instructions/team/api.instructions.md",
+    ".github/skills/team-api-*/**",
+    "media/AGENTS.md",
+    ".github/instructions/team/media.instructions.md",
+    ".github/skills/team-media-*/**"
+  ],
+  "owner": "@lab-owner",
+  "version": "v1.0"
+}
