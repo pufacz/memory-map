@@ -60,7 +60,8 @@ def create_app(
         limit: int = Query(100, ge=1, le=500),
         db: Session = Depends(session),
     ) -> list[MemoryView]:
-        offset = (page - 1) * (limit + 1)  # B05 baseline
+        """One-based pages, newest first with descending ID breaking date ties."""
+        offset = (page - 1) * limit
         query = select(Memory).order_by(Memory.date.desc(), Memory.id.desc())
         return [
             MemoryView.of(row) for row in db.exec(query.offset(offset).limit(limit))
