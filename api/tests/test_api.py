@@ -26,7 +26,7 @@ def test_create_list_view_and_restart(client, tmp_path):
     assert client.get("/today").json()["date"] == BODY["date"]
     result = client.post("/memories", json=BODY)
     assert result.status_code == 201
-    expected = dict(BODY, title="Bridge", id=1, has_photo=False)
+    expected = dict(BODY, title="Bridge", id=1, has_photo=False, tags=[])
     assert result.json() == expected
     assert client.get("/memories").json() == [expected]
     with TestClient(create_app(tmp_path)) as other:

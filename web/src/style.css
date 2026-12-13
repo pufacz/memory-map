@@ -26,6 +26,10 @@ input,textarea { display: block; width: 100%; margin-top: 5px; background: white
 .coords { white-space: pre-wrap; font: 13px monospace }
 article img { width: 100%; border-radius: 12px }
 .notes { white-space: pre-wrap; color: inherit; font-size: 17px }
+.tag-filter { display:flex; gap:12px; align-items:center; margin:0 0 18px }
+.tag-filter select { flex:1; min-width:0; padding:9px; color:inherit; font:inherit; background:white; border:1px solid #c8cfc6; border-radius:8px }
+.tags { display:flex; flex-wrap:wrap; gap:6px; list-style:none; padding:0 }
+.tags li { border-radius:16px; padding:4px 12px; font-size:14px; background:#e2ece4 }
 time { margin: 4px 0; font-weight: 400 }
 .row { display: grid; width: 100%; grid-template-columns: 72px 1fr 10px; gap: 16px; text-align: left; align-items: center; padding: 18px 0; border-top: 1px solid var(--line) }
 .row strong { font: bold 19px Georgia,serif }

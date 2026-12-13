@@ -1,6 +1,7 @@
 from datetime import date as CalendarDate
 
-from pydantic import ConfigDict
+from pydantic import ConfigDict, field_validator
+from sqlalchemy import JSON, Column, text
 from sqlmodel import Field, SQLModel
 
 
@@ -11,6 +12,18 @@ class MemoryInput(SQLModel):
     notes: str = Field(default="", max_length=4000)
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
+    tags: list[str] = Field(
+        default_factory=list,
+        sa_column=Column(JSON, nullable=False, server_default=text("'[]'")),
+    )
+
+    @field_validator("tags")
+    @classmethod
+    def clean_tags(cls, values: list[str]) -> list[str]:
+        normalized = [value.strip().lower() for value in values]
+        if any(not value or len(value) > 32 for value in normalized):
+            raise ValueError("Tags must contain 1 to 32 characters")
+        return list(dict.fromkeys(normalized))
 
 
 class Memory(MemoryInput, table=True):

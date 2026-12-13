@@ -1,11 +1,14 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Atlas } from './Atlas'
-import { api, coordinates, displayDate, sorted, type Memory, type Point } from './memories'
+import { api, coordinates, displayDate, parseTags, sorted, type Memory, type Point } from './memories'
 import './style.css'
 
 function App() {
   const [items,setItems] = useState<Memory[]>([])
+  const [filter,setFilter] = useState('')
+  const tags = [...new Set(items.flatMap(item => item.tags))].sort()
+  const visible = filter ? items.filter(item => item.tags.includes(filter)) : items
   const [pin,setPin] = useState<Point>()
   const [selected,setSelected] = useState<Memory>()
   const [today,setToday] = useState('')
@@ -33,8 +36,14 @@ function App() {
     let memory = selected
     try {
       if (pin) {
+        const tags = parseTags(String(form.get('tags') ?? ''))
+        if (tags.some(tag => [...tag].length > 32)) {
+          setError('Use at most 32 characters per tag.')
+          return
+        }
         memory = await api<Memory>('memories', { method:'POST', headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({...pin, title:form.get('title'), date:form.get('date'), notes:form.get('notes')}) })
+          body:JSON.stringify({...pin, tags, title:form.get('title'), date:form.get('date'), notes:form.get('notes')}) })
+        setFilter('')
       }
       if (memory && file?.size) {
         const upload = new FormData()
@@ -62,8 +71,14 @@ function App() {
         {(selected || pin) && <button className="back" disabled={busy} onClick={() => show()}>← All memories</button>}
         {error && <p role="alert">{error}</p>}
         {!pin && !selected && <>
-          <div className="heading"><h1>My memories</h1><span>{items.length}</span></div>
+          <div className="heading"><h1>My memories</h1><span>{visible.length}</span></div>
           <p>Click anywhere on the map to add a memory.</p>
+          {tags.length > 0 && <label className="tag-filter">Filter by tag
+            <select value={filter} onChange={event => setFilter(event.target.value)}>
+              <option value="">All tags</option>
+              {tags.map(tag => <option key={tag} value={tag}>{tag}</option>)}
+            </select>
+          </label>}
           {items.length === 0 && today && <div className="empty">
             <svg width="172" height="115" viewBox="0 0 172 115" aria-hidden="true">
               <g transform="rotate(-8 84 54)"><path fill="white" stroke="#d3c7b2" d="M21 12h126v92H21z"/>
@@ -74,7 +89,7 @@ function App() {
             <h2>Where will you begin?</h2>
             <p>Your first pin will appear here with its date, notes and photo.</p>
           </div>}
-          {items.map(item => <button key={item.id} className="row" onClick={() => show(item)}>
+          {visible.map(item => <button key={item.id} className="row" onClick={() => show(item)}>
             {item.has_photo ? <img alt="" src={'/api/memories/'+item.id+'/photo'} loading="lazy"/> : <span className="stamp">✦</span>}
             <span><strong>{item.title}</strong><time>{displayDate(item.date)}</time></span>›
           </button>)}
@@ -82,6 +97,9 @@ function App() {
         {selected && <article>
           <time>{displayDate(selected.date)}</time><h1>{selected.title}</h1>
           <p className="coords">{coordinates(selected)}</p>
+          {selected.tags.length > 0 && <ul aria-label="Tags" className="tags">
+            {selected.tags.map(tag => <li key={tag}>{tag}</li>)}
+          </ul>}
           {selected.has_photo && <img alt={'Photo for '+selected.title} src={'/api/memories/'+selected.id+'/photo'}/>}
           <p className="notes">{selected.notes}</p>
         </article>}
@@ -90,6 +108,8 @@ function App() {
             <h1>New memory</h1><p className="coords">{coordinates(pin)}</p>
             <label>Title<input name="title" placeholder="A moment to remember" maxLength={120} required pattern=".*\S.*"/></label>
             <label>Date<input type="date" name="date" required defaultValue={today}/></label>
+            <label>Tags<input name="tags" placeholder="Travel, family, summer" aria-describedby="tag-help"/></label>
+            <small id="tag-help">Separate tags with commas. Up to 32 characters each.</small>
             <label>Notes<textarea name="notes" rows={4} maxLength={4000} placeholder="What happened here?"/></label>
           </>}
           <label>Photo<input type="file" name="photo" accept="image/png,image/jpeg" required={!pin}/></label>
@@ -98,7 +118,7 @@ function App() {
         </form>}
       </div>
     </aside>
-    <Atlas items={items} selected={selected} pin={pin} onOpen={show} onPick={point => {
+    <Atlas items={visible} selected={selected} pin={pin} onOpen={show} onPick={point => {
       if (!busy && today) {setError(''); setSelected(undefined); setPin(point)}
     }}/>
   </main>

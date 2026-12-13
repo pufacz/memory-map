@@ -6,7 +6,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Response, UploadFile
 from memory_media.photos import MAX_BYTES, LocalStorage, StoragePort, validate
 from models import Memory, MemoryInput, MemoryView
 from ports import Clock, Geocoder, LocalClock, OfflineGeocoder
-from sqlalchemy import update
+from sqlalchemy import func, update
 from sqlmodel import Session, create_engine, select
 
 
@@ -58,11 +58,17 @@ def create_app(
     def memories(
         page: int = Query(1, ge=1),
         limit: int = Query(100, ge=1, le=500),
+        tag: str | None = Query(None, description="Exact tag, ignoring case"),
         db: Session = Depends(session),
     ) -> list[MemoryView]:
         """One-based pages, newest first with descending ID breaking date ties."""
         offset = (page - 1) * limit
         query = select(Memory).order_by(Memory.date.desc(), Memory.id.desc())
+        if tag is not None:
+            tags = func.json_each(Memory.tags).table_valued("value")
+            query = query.where(
+                select(tags.c.value).where(tags.c.value == tag.strip().lower()).exists()
+            )
         return [
             MemoryView.of(row) for row in db.exec(query.offset(offset).limit(limit))
         ]
