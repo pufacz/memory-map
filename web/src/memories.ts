@@ -1,5 +1,10 @@
 export type Point = { latitude: number; longitude: number }
-export type Memory = Point & { id: number; title: string; date: string; notes: string; has_photo: boolean }
+export type Memory = Point & { id: number; title: string; date: string; notes: string; has_photo: boolean; tags: string[] }
+
+export function parseTags(text: string) {
+  const tags = text.split(',').map(tag => tag.trim().toLowerCase()).filter(Boolean)
+  return [...new Set(tags)]
+}
 
 export function coordinates(point: Point) {
   const {latitude: lat, longitude: lng} = point
