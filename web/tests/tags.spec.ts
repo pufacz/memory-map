@@ -2,7 +2,7 @@ import { expect,test } from '@playwright/test'
 
 test('tags persist and filter both the journal and pins', async ({page}) => {
   await page.goto('/')
-  await expect(page.getByRole('heading', {name:'My memories'})).toBeVisible()
+  await expect(page.locator('.empty, .row').first()).toBeVisible()
   await page.getByRole('button',{name:'Pin map centre'}).click()
   await page.getByLabel('Title').fill('Evening swim')
   await page.getByLabel('Tags').fill('Sea,  SEA, Sky')

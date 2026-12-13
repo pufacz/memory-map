@@ -2,6 +2,17 @@
 
 A private, local map journal for synthetic data. Pick a point, enter a title, date and notes, then optionally attach one JPEG or PNG. The journal shows the latest 500 entries. A saved entry can receive a photo later. A failed upload leaves the entry available for retry.
 
+## P3 local demonstration
+
+The `p3/demo` branch brings four independent draft changes together for testing. The original tags and main branch remain available for controlled trials. Use the local demo with a disposable database. Opening an existing baseline database runs migration 0002, which adds an empty tag list to each saved memory. A downgrade drops the tags.
+
+| Draft | Try it |
+|---|---|
+| F01 | Save two memories with different comma-separated tags. Select a tag in the journal to filter entries and map pins, then choose All tags. The API accepts a list of strings and supports exact, case-insensitive filtering with `GET /memories?tag=sea`. |
+| F04 | For a memory with a photo, call `GET /memories/1/photo/thumbnail/320` using its actual ID. Sizes 128, 320 and 640 bound the longest edge in pixels. The server generates upright JPEGs on demand and leaves the original unchanged. |
+| B04 | Query `GET /memories/near?latitude=52&longitude=21&radius=0.1` for nearby points. The inclusive radius is in decimal degrees. |
+| B05 | Request consecutive pages using `GET /memories?page=1&limit=2`. Rows sort by date then ID descending. |
+
 ## Run locally
 
 Use Node 24+, npm, uv with Python 3.12 and GNU Make. Run commands at the repository root in separate terminals after installing dependencies.
