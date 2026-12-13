@@ -3,7 +3,14 @@ from pathlib import Path
 
 from database import data_path, database_url, migrate
 from fastapi import Depends, FastAPI, HTTPException, Query, Response, UploadFile
-from memory_media.photos import MAX_BYTES, LocalStorage, StoragePort, validate
+from memory_media.photos import (
+    MAX_BYTES,
+    THUMBNAIL_SIZES,
+    LocalStorage,
+    StoragePort,
+    thumbnail,
+    validate,
+)
 from models import Memory, MemoryInput, MemoryView
 from ports import Clock, Geocoder, LocalClock, OfflineGeocoder
 from sqlalchemy import func, update
@@ -121,14 +128,30 @@ def create_app(
         db.refresh(row)
         return MemoryView.of(row)
 
-    @app.get("/memories/{memory_id}/photo")
-    def photo(row: Memory = Depends(find)):
+    def read_photo(row: Memory) -> bytes:
         if not row.photo_key:
             raise HTTPException(404, "No photo")
         try:
-            data = photos.read(row.photo_key)
+            return photos.read(row.photo_key)
         except (ValueError, FileNotFoundError) as exc:
             raise HTTPException(404, "Photo unavailable") from exc
+
+    @app.get("/memories/{memory_id}/photo/thumbnail/{size}")
+    def preview(size: int, row: Memory = Depends(find)):
+        """Fit an upright JPEG within 128, 320 or 640 pixels without enlarging it."""
+        if size not in THUMBNAIL_SIZES:
+            raise HTTPException(422, "Unsupported thumbnail size")
+        try:
+            data = thumbnail(read_photo(row), size)
+        except ValueError as exc:
+            raise HTTPException(422, "Invalid source photo") from exc
+        return Response(
+            data, media_type="image/jpeg", headers={"X-Content-Type-Options": "nosniff"}
+        )
+
+    @app.get("/memories/{memory_id}/photo")
+    def photo(row: Memory = Depends(find)):
+        data = read_photo(row)
         return Response(
             data,
             media_type=row.photo_type,

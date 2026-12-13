@@ -3,7 +3,7 @@ from pathlib import Path
 from typing import Protocol
 from uuid import UUID, uuid4
 
-from PIL import Image
+from PIL import Image, ImageOps
 
 MAX_BYTES = 8 * 1024 * 1024
 MAX_PIXELS = 24_000_000
@@ -40,16 +40,40 @@ class LocalStorage:
         self._path(key).unlink(missing_ok=True)
 
 
-def validate(data: bytes) -> str:
+def decoded(data: bytes) -> Image.Image:
     if len(data) > MAX_BYTES:
         raise ValueError("Image exceeds 8 MiB")
     try:
-        with Image.open(BytesIO(data), formats=["JPEG", "PNG"]) as image:
-            if image.width * image.height > MAX_PIXELS or getattr(
-                image, "is_animated", False
-            ):
-                raise ValueError("Use a still photo up to 24 megapixels")
-            image.load()
-            return Image.MIME[image.format]
+        image = Image.open(BytesIO(data), formats=["JPEG", "PNG"])
+        if image.width * image.height > MAX_PIXELS or getattr(
+            image, "is_animated", False
+        ):
+            image.close()
+            raise ValueError("Use a still photo up to 24 megapixels")
+        image.load()
+        return image
     except (OSError, SyntaxError, Image.DecompressionBombError) as exc:
         raise ValueError("Choose a valid JPEG or PNG") from exc
+
+
+def validate(data: bytes) -> str:
+    with decoded(data) as image:
+        return Image.MIME[image.format]
+
+
+THUMBNAIL_SIZES = (128, 320, 640)
+
+
+def thumbnail(data: bytes, size: int) -> bytes:
+    """Create an upright JPEG from pixels only. Flatten transparency on white."""
+    if size not in THUMBNAIL_SIZES:
+        raise ValueError("Unsupported thumbnail size")
+    with decoded(data) as image:
+        ImageOps.exif_transpose(image, in_place=True)
+        image.thumbnail((size, size), Image.Resampling.LANCZOS)
+        pixels = image.convert("RGBA")
+        result = Image.new("RGB", image.size, "white")
+        result.paste(pixels, mask=pixels.getchannel("A"))
+        output = BytesIO()
+        result.save(output, "JPEG", quality=86)
+        return output.getvalue()
