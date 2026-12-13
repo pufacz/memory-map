@@ -1,8 +1,9 @@
 from io import BytesIO
-from PIL import Image
-from memory_media.synthetic import draw_photo
+
 from fastapi.testclient import TestClient
 from main import create_app
+from memory_media.synthetic import draw_photo
+from PIL import Image
 
 
 def test_preview_preserves_original(tmp_path):
