@@ -73,9 +73,9 @@ def create_app(
         radius: float = Query(0.1, gt=0, le=10),
         db: Session = Depends(session),
     ) -> list[MemoryView]:
-        # B04 baseline. Radius is in decimal degrees.
-        x = Memory.latitude - longitude
-        y = Memory.longitude - latitude
+        """Return memories within an inclusive radius in decimal degrees."""
+        x = Memory.latitude - latitude
+        y = Memory.longitude - longitude
         return [
             MemoryView.of(row)
             for row in db.exec(select(Memory).where(x * x + y * y <= radius**2))
