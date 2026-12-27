@@ -40,9 +40,14 @@ class LocalStorage:
         self._path(key).unlink(missing_ok=True)
 
 
-def decoded(data: bytes) -> Image.Image:
+def uploaded(data: bytes) -> Image.Image:
+    """Decode a new photo. A stored one can be larger, because it was saved again."""
     if len(data) > MAX_BYTES:
         raise ValueError("Image exceeds 8 MiB")
+    return decoded(data)
+
+
+def decoded(data: bytes) -> Image.Image:
     try:
         image = Image.open(BytesIO(data), formats=["JPEG", "PNG"])
         if image.width * image.height > MAX_PIXELS or getattr(
@@ -57,7 +62,7 @@ def decoded(data: bytes) -> Image.Image:
 
 
 def validate(data: bytes) -> str:
-    with decoded(data) as image:
+    with uploaded(data) as image:
         return Image.MIME[image.format]
 
 
@@ -87,7 +92,7 @@ def clean(data: bytes) -> bytes:
 
     The size limit keeps later decoding cheap on a small server.
     """
-    with decoded(data) as image:
+    with uploaded(data) as image:
         kind = image.format
         mode = "RGBA" if kind == "PNG" and image.has_transparency_data else "RGB"
         pixels = image if image.mode == mode else image.convert(mode)

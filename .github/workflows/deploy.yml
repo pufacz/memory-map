@@ -6,8 +6,14 @@ on:
     types: [completed]
 permissions:
   contents: read
+# Only runs that can publish wait for each other. Any other run gets its own group,
+# because a newer waiting run cancels an older one in the same group.
 concurrency:
-  group: publish
+  group: >-
+    ${{ github.event.workflow_run.event == 'push' &&
+    github.event.workflow_run.head_branch == 'main' &&
+    github.event.workflow_run.head_repository.full_name == github.repository &&
+    'publish-main' || github.run_id }}
   cancel-in-progress: false
 env:
   COMMIT: ${{ github.event.workflow_run.head_sha }}

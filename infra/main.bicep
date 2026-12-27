@@ -14,7 +14,8 @@ param signingKey string = ''
 @description('Numeric ID of the GitHub user pufacz.')
 param ownerId string = '5475751'
 param siteUrl string = 'https://pufacz.github.io/memory-map/'
-param repository string = 'pufacz/memory-map'
+@description('GitHub puts the owner and repository IDs in this name. The README shows how to check it.')
+param subjectPrefix string = 'repo:pufacz@5475751/memory-map@1513492252'
 
 var appName = 'memory-map-api'
 var apiUrl = 'https://${appName}.${environment.properties.defaultDomain}'
@@ -36,7 +37,7 @@ resource deployIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-0
     name: 'github-production'
     properties: {
       issuer: 'https://token.actions.githubusercontent.com'
-      subject: 'repo:${repository}:environment:production'
+      subject: '${subjectPrefix}:environment:production'
       audiences: ['api://AzureADTokenExchange']
     }
   }
@@ -143,7 +144,7 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = if (withApp) {
             { name: 'AZURE_CLIENT_ID', value: apiIdentity.properties.clientId }
           ]
           probes: [
-            { type: 'Startup', httpGet: { path: '/health', port: 8000 }, periodSeconds: 3, failureThreshold: 40 }
+            { type: 'Startup', httpGet: { path: '/health', port: 8000 }, periodSeconds: 6, failureThreshold: 10 }
             { type: 'Liveness', httpGet: { path: '/health', port: 8000 }, periodSeconds: 30, failureThreshold: 5 }
           ]
         }

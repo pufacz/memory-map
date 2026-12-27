@@ -30,7 +30,7 @@ from models import Memory, MemoryInput, MemoryView
 from ports import Clock, Geocoder, LocalClock, OfflineGeocoder
 from settings import Settings, load_settings
 from snapshots import Keeper, SnapshotConflict, SnapshotStore, SnapshotUnavailable
-from sqlalchemy import func, update
+from sqlalchemy import NullPool, func, update
 from sqlmodel import Session, create_engine, select
 
 
@@ -52,6 +52,8 @@ def create_app(
     keeper = Keeper(folder / "memories.db", snapshots) if snapshots else None
     # One write at a time, from the first statement until the copy is stored.
     writing = Lock()
+    # One decoded photo at a time, because the container has little memory.
+    drawing = Lock()
 
     @asynccontextmanager
     async def lifespan(app):
@@ -61,7 +63,10 @@ def create_app(
             keeper.database.unlink(missing_ok=True)
         restored = keeper.restore() if keeper else True
         migrate(url)
-        app.state.engine = create_engine(url, connect_args={"check_same_thread": False})
+        # No pool: a waiting request keeps its connection, so a pool can run out.
+        app.state.engine = create_engine(
+            url, connect_args={"check_same_thread": False}, poolclass=NullPool
+        )
         if not restored:
             seed(app.state.engine, photos)
             try:
@@ -80,7 +85,7 @@ def create_app(
 
     @app.exception_handler(SnapshotUnavailable)
     def unavailable(request, error):
-        text = "Could not save. Nothing was changed. Try again."
+        text = "It is not clear if this was saved. Reload before you try again."
         if request.method == "GET":
             text = "Storage is not available. Try again."
         return JSONResponse({"detail": text}, 503)
@@ -108,7 +113,8 @@ def create_app(
         return row
 
     @app.get("/health")
-    def health():
+    async def health():
+        # Async, so that it answers even when every worker thread is busy.
         return {"commit": os.getenv("MEMORY_COMMIT") or "local"}
 
     @app.get("/today")
@@ -181,11 +187,12 @@ def create_app(
         data = file.file.read(MAX_BYTES + 1)
         if len(data) > MAX_BYTES:
             raise HTTPException(413, "Image exceeds 8 MiB")
-        try:
-            mime = validate(data)
-        except ValueError as exc:
-            raise HTTPException(422, str(exc)) from exc
-        key = photos.put(data)
+        with drawing:
+            try:
+                mime = validate(data)
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from exc
+            key = photos.put(data)
         try:
             with writing:
                 result = db.execute(
@@ -229,14 +236,13 @@ def create_app(
         """Fit an upright JPEG within 128, 320 or 640 pixels without enlarging it."""
         if size not in THUMBNAIL_SIZES:
             raise HTTPException(422, "Unsupported thumbnail size")
+
+        def make():
+            with drawing:
+                return thumbnail(read_photo(row), size)
+
         try:
-            return picture(
-                request,
-                row,
-                str(size),
-                lambda: thumbnail(read_photo(row), size),
-                "image/jpeg",
-            )
+            return picture(request, row, str(size), make, "image/jpeg")
         except ValueError as exc:
             raise HTTPException(422, "Invalid source photo") from exc
 
