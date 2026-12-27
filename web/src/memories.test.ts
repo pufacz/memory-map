@@ -1,5 +1,8 @@
 import { expect, test } from 'vitest'
-import { coordinates, displayDate, sorted, parseTags } from './memories'
+import { coordinates, displayDate, sorted, parseTags, countLabel } from './memories'
+
+test('labels the number of memories', () =>
+  expect([0,1,2,12].map(countLabel)).toEqual(['0 memories', '1 memory', '2 memories', '12 memories']))
 
 test('trims and deduplicates comma-separated tags', () => {
   expect(parseTags('  Sea , ,SEA, Rock ')).toEqual(['sea', 'rock'])
