@@ -61,8 +61,13 @@ test('a click centres the map on the current position and pins it', async ({page
   const off = await offCentre(page)
   expect(off.x).toBeLessThanOrEqual(2)
   expect(off.y).toBeLessThanOrEqual(2)
-  // Both older entries are far away, so they are out of view only when the map is zoomed in.
-  for (const pin of await page.locator('.pin:not(.active)').all()) await expect(pin).not.toBeInViewport()
+  // The zoom shows in how much longitude 100 pixels cover: 0.0021° at zoom 16, 0.0043° at zoom 15.
+  const map = (await page.locator('.map').boundingBox())!
+  await page.locator('.map').click({position:{x:map.width / 2 + 100, y:map.height / 2}})
+  await expect(page.locator('.coords')).not.toHaveText(coords)
+  const east = Number((await page.locator('.coords').textContent())!.match(/([\d.]+)° E/)![1]) - here.longitude
+  expect(east).toBeGreaterThan(0)
+  expect(east).toBeLessThan(0.0025)
 })
 
 test('a memory saved at the current position sends it, then the photo', async ({page}) => {
