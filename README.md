@@ -54,6 +54,32 @@ Public mode is for a hosted demo with made-up entries. Everyone can read, and on
 
 The browser tests in `web/tests/public` use a stand-in for the API.
 
+## Publish
+
+The web app runs on GitHub Pages and the API on Azure Container Apps. `infra/setup.py` creates the Azure parts in the group `rg-memory-map`. It works only with the subscription ID in `MEMORY_AZURE_SUBSCRIPTION` in your `.env` file, and it refuses company subscriptions.
+
+**First setup**
+
+1. Run `uv run infra/setup.py plan`. It only reads.
+2. Run `uv run infra/setup.py base`. It prints the API address and a callback address.
+3. Create a [GitHub OAuth app](https://github.com/settings/developers) with that callback address. Make the package `memory-map-api` public.
+4. Run `uv run infra/setup.py app --commit <full commit ID on main>`. Type the client secret there and nowhere else.
+5. In the repo settings, set Pages to **GitHub Actions**. Create the environment `production` and allow only `main`. Add the repository variables `API_URL`, `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`.
+6. Run the latest **Publish** workflow again.
+
+**Normal use:** merging to `main` publishes the change after CI passes. If the new API does not answer, the site is not changed.
+
+| Need | Command |
+|---|---|
+| Stop the API and its costs | `uv run infra/setup.py stop` |
+| Start it again | `uv run infra/setup.py start` |
+| Change the client secret, or sign out everywhere | Run the `app` step again |
+| Delete everything on Azure | `uv run infra/setup.py remove` |
+
+The budget sends an email at EUR 1 and EUR 2 a month. It does not stop anything.
+
+**Undo a change to the data:** stop the API. In the Azure portal, open the storage account, the container `journal` and the file `memories.db`. Under **Versions**, make an earlier version current, and then start the API. Restore a deleted photo in the same way. Versions are kept for 7 days.
+
 ## Boundaries and baseline
 
 Local mode has no sign-in, so keep it on loopback. Only public mode may be reachable from the internet. SQLite and uploads live under ignored data/ or MEMORY_DATA. No client data or personal images. Photo validation limits accepted files to 8 MiB and 24 megapixels. Local mode retains original bytes including EXIF until F03. Fixtures are original drawings generated with Pillow, with synthetic GPS, timestamp and orientation. No external photos or licences are required.
