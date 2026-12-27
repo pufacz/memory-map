@@ -1,0 +1,111 @@
+import { expect,test,type Page } from '@playwright/test'
+import { API,fakeApi } from './helpers'
+
+const stored = (page:Page) => page.evaluate(() => JSON.stringify(sessionStorage))
+
+async function fill(page:Page) {
+  await page.getByRole('button',{name:'Pin map centre'}).click()
+  await page.getByLabel('Title').fill('New bridge')
+  await page.getByLabel('Date').fill('2025-05-18')
+  await page.getByLabel('Tags').fill('city')
+  await page.getByLabel('Notes').fill('Windy.')
+  await page.getByLabel('Photo').setInputFiles('../data/fixtures/london.jpg')
+}
+
+test('the owner can add, attach and delete', async ({page}) => {
+  const state = await fakeApi(page)
+  await page.goto('/memory-map/#token=abc')
+  await expect(page.locator('.row')).toHaveCount(2)
+  expect(page.url()).toMatch(/\/memory-map\/$/)
+  await expect(page.getByRole('button',{name:'Sign out'})).toBeVisible()
+  await expect(page.getByRole('link',{name:'Owner sign-in'})).toHaveCount(0)
+  await fill(page)
+  await expect(page.getByText('Hidden photo data is removed.')).toBeVisible()
+  await page.getByRole('button',{name:'Save memory'}).click()
+  await expect(page.getByRole('heading',{name:'New bridge'})).toBeVisible()
+  await expect(page.locator('article img')).toBeVisible()
+  page.once('dialog',dialog => dialog.accept())
+  await page.getByRole('button',{name:'Delete'}).click()
+  await expect(page.locator('.row')).toHaveCount(2)
+  const seen = state.requests.map(r => [r.method(),r.headers().authorization])
+  expect(seen.filter(([method]) => method !== 'GET')).toEqual([['POST','Bearer abc'],['POST','Bearer abc'],['DELETE','Bearer abc']])
+  expect(seen.filter(([method,header]) => method === 'GET' && header)).toEqual([])
+})
+
+test('the token leaves the address and the history', async ({page}) => {
+  await fakeApi(page)
+  await page.goto('/memory-map/')
+  await page.evaluate(() => { location.hash = 'token=abc'; location.reload() })
+  await expect(page.getByRole('button',{name:'Sign out'})).toBeVisible()
+  expect(page.url()).not.toContain('token')
+  await page.reload()
+  await expect(page.getByRole('button',{name:'Sign out'})).toBeVisible()
+})
+
+test('sign out returns to the visitor view', async ({page}) => {
+  await fakeApi(page)
+  await page.goto('/memory-map/#token=abc')
+  await page.getByRole('button',{name:'Pin map centre'}).click()
+  await page.getByRole('button',{name:'Sign out'}).click()
+  await expect(page.locator('form')).toHaveCount(0)
+  await expect(page.getByRole('link',{name:'Owner sign-in'})).toBeVisible()
+  expect(await stored(page)).toBe('{}')
+})
+
+for (const [result,text] of [['denied','Only the owner can sign in.'],['failed','Sign-in did not work. Try again.']]) {
+  test('sign-in result ' + result, async ({page}) => {
+    await fakeApi(page)
+    await page.goto('/memory-map/#signin=' + result)
+    await expect(page.getByRole('alert')).toHaveText(text)
+    await expect(page.locator('.row')).toHaveCount(2)
+    expect(page.url()).not.toContain('signin')
+    await expect(page.getByRole('link',{name:'Owner sign-in'})).toBeVisible()
+  })
+}
+
+test('an expired sign-in keeps the form until a new sign-in in another tab', async ({page,context}) => {
+  const state = await fakeApi(page)
+  await page.goto('/memory-map/#token=old')
+  await expect(page.locator('.row')).toHaveCount(2)
+  await fill(page)
+  state.fail = {status:401,detail:'Sign in as the owner to change the journal'}
+  await page.getByRole('button',{name:'Save memory'}).click()
+  await expect(page.getByRole('alert')).toContainText('Your sign-in has expired.')
+  const link = page.getByRole('alert').getByRole('link')
+  await expect(link).toHaveAttribute('target','_blank')
+  await expect(link).toHaveAttribute('href',API+'/auth/login')
+  state.fail = undefined
+  const other = await context.newPage()
+  await fakeApi(other)
+  await other.goto('/memory-map/#token=new')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(page.getByLabel('Title')).toHaveValue('New bridge')
+  await expect(page.getByLabel('Tags')).toHaveValue('city')
+  await expect(page.getByLabel('Notes')).toHaveValue('Windy.')
+  await page.getByRole('button',{name:'Save memory'}).click()
+  await expect(page.locator('article img')).toBeVisible()
+  expect(state.requests.filter(r => r.method() === 'POST').map(r => r.headers().authorization)).toEqual(['Bearer old','Bearer new','Bearer new'])
+})
+
+test('a visitor tab does not become an owner tab by itself', async ({page,context}) => {
+  await fakeApi(page)
+  await page.goto('/memory-map/')
+  await expect(page.locator('.row')).toHaveCount(2)
+  const other = await context.newPage()
+  await fakeApi(other)
+  await other.goto('/memory-map/#token=new')
+  await expect(other.getByRole('button',{name:'Sign out'})).toBeVisible()
+  await expect(page.getByRole('link',{name:'Owner sign-in'})).toBeVisible()
+  expect(await stored(page)).toBe('{}')
+})
+
+test('a failed save keeps the form and shows the reason', async ({page}) => {
+  const state = await fakeApi(page)
+  await page.goto('/memory-map/#token=abc')
+  await expect(page.locator('.row')).toHaveCount(2)
+  await fill(page)
+  state.fail = {status:503,detail:'Could not save. Nothing was changed. Try again.'}
+  await page.getByRole('button',{name:'Save memory'}).click()
+  await expect(page.getByRole('alert')).toHaveText('Could not save. Nothing was changed. Try again.')
+  await expect(page.getByLabel('Title')).toHaveValue('New bridge')
+})
