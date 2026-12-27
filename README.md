@@ -2,11 +2,11 @@
 
 A private, local map journal for synthetic data. Pick a point, enter a title, date and notes, then optionally attach one JPEG or PNG. The journal shows the latest 500 entries. A saved entry can receive a photo later. A failed upload leaves the entry available for retry.
 
-## P3 local demonstration
+## Fixes and features since the baseline
 
-The `p3/demo` branch brings four independent draft changes together for testing. The original tags and main branch remain available for controlled trials. Use the local demo with a disposable database. Opening an existing baseline database runs migration 0002, which adds an empty tag list to each saved memory. A downgrade drops the tags.
+The `main` branch includes the four changes below. The `baseline-0` and `baseline-1` tags remain available for controlled trials. Use a disposable database when trying them out. Opening an existing baseline database runs migration 0002, which adds an empty tag list to each saved memory. A downgrade drops the tags.
 
-| Draft | Try it |
+| Change | Try it |
 |---|---|
 | F01 | Save two memories with different comma-separated tags. Select a tag in the journal to filter entries and map pins, then choose All tags. The API accepts a list of strings and supports exact, case-insensitive filtering with `GET /memories?tag=sea`. |
 | F04 | For a memory with a photo, call `GET /memories/1/photo/thumbnail/320` using its actual ID. Sizes 128, 320 and 640 bound the longest edge in pixels. The server generates upright JPEGs on demand and leaves the original unchanged. |
@@ -46,7 +46,7 @@ Use `make e2e` to regenerate the fixtures and run only Chromium on ports 4173 an
 
 Keep this unauthenticated lab on loopback. SQLite and uploads live under ignored data/ or MEMORY_DATA. No client data or personal images. Photo validation limits accepted files to 8 MiB and 24 megapixels. P1 retains original bytes including EXIF until F03. Fixtures are original drawings generated with Pillow, with synthetic GPS, timestamp and orientation. No external photos or licences are required.
 
-The baseline intentionally ignores orientation (B01, rotated.jpg), reverses coordinates in GET /memories/near (B04) and skips entries on later pages (B05). The near radius uses decimal degrees. For B03 and B06 use the inert review cases in api/tests/review_cases.json. The live API rejects invalid uploads and uses server-generated storage keys. Do not deploy the baseline.
+The `baseline-1` tag intentionally ignores orientation (B01, rotated.jpg), reverses coordinates in GET /memories/near (B04) and skips entries on later pages (B05). The near radius uses decimal degrees. For B03 and B06 use the inert review cases in api/tests/review_cases.json. The live API rejects invalid uploads and uses server-generated storage keys. Do not deploy the baseline.
 
 Later product changes start with GitHub issues. Keep the two baseline tags immutable.
 
