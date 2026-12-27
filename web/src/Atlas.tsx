@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import type { Memory, Point } from './memories'
@@ -16,6 +16,12 @@ type Props = {
 export function Atlas({items, pin, selected, canEdit, onPick, onOpen}: Props) {
   const container = useRef<HTMLDivElement>(null)
   const map = useRef<L.Map | null>(null)
+  const [locating,setLocating] = useState(false)
+  const [locateError,setLocateError] = useState('')
+  const request = useRef(0)
+  // The location arrives later, so it must use the newest onPick.
+  const newestPick = useRef(onPick)
+  useEffect(() => { newestPick.current = onPick })
   useEffect(() => {
     const instance = L.map(container.current!, {zoomControl:false, minZoom:2, maxZoom:19})
       .setView([52.237,21.023], 13)
@@ -62,11 +68,42 @@ export function Atlas({items, pin, selected, canEdit, onPick, onOpen}: Props) {
     map.current!.setView([selected.latitude,selected.longitude], PUBLIC ? Math.max(zoom,12) : zoom, {animate:false})
   }, [selected])
 
+  // A new pin, entry or sign-out makes a pending location request out of date.
+  useEffect(() => () => {
+    request.current++
+    setLocating(false); setLocateError('')
+  }, [pin,selected,canEdit])
+
+  function locate() {
+    const id = ++request.current
+    setLocating(true); setLocateError('')
+    navigator.geolocation.getCurrentPosition(({coords:{latitude,longitude}}) => {
+      if (id !== request.current) return
+      setLocating(false)
+      map.current!.setView([latitude,longitude], Math.max(map.current!.getZoom(),16), {animate:false})
+      newestPick.current({latitude,longitude})
+    }, error => {
+      if (id !== request.current) return
+      setLocating(false)
+      setLocateError(error.code === 1
+        ? 'Location access is blocked. Allow it for this site in your browser, or pick a point on the map.'
+        : 'Could not find your location. Try again, or pick a point on the map.')
+    }, {enableHighAccuracy:true, timeout:15000, maximumAge:0})
+  }
+
   return <section className="atlas" aria-label="Map">
     <div className={canEdit ? 'map' : 'map view-only'} ref={container} aria-label={canEdit ? 'Choose a location' : 'Entries on the map'} />
-    {canEdit && <button className="locate" onClick={() => {
-      const {lat,lng} = map.current!.getCenter().wrap()
-      onPick({latitude:lat,longitude:lng})
-    }}><span aria-hidden="true">⌖</span> Pin map centre</button>}
+    {canEdit && <div className="map-controls">
+      <div className="map-buttons">
+        <button className="locate" onClick={() => {
+          const {lat,lng} = map.current!.getCenter().wrap()
+          onPick({latitude:lat,longitude:lng})
+        }}><span aria-hidden="true">⌖</span> Pin map centre</button>
+        <button type="button" className="locate" disabled={locating} onClick={locate}>
+          {locating ? 'Finding your location…' : 'My location'}
+        </button>
+      </div>
+      {locateError && <p role="alert">{locateError}</p>}
+    </div>}
   </section>
 }

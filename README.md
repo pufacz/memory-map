@@ -27,7 +27,7 @@ make fixtures
 
 1. Start the API with `uv run --directory api uvicorn main:app --host 127.0.0.1 --port 8000`. It upgrades the SQLite schema on startup. See [interactive API docs](http://127.0.0.1:8000/docs).
 2. Start the UI with `npm --prefix web run dev` and open [Memory Map](http://127.0.0.1:5173). Vite proxies /api to the local backend. On Windows PowerShell use npm.cmd if scripts are disabled.
-3. Pick a location or pan with the arrow keys and press **Pin map centre**. Try a generated photo from `data/fixtures`. Select **All memories** to reopen an entry.
+3. Pick a location or pan with the arrow keys and press **Pin map centre**. Try a generated photo from `data/fixtures`. Select **All memories** to reopen an entry. Press **My location** to pin where you are now: the browser asks for permission, and the location is saved only with the memory.
 
 Local browsing uses [OpenStreetMap standard tiles](https://operations.osmfoundation.org/policies/tiles/) with attribution. The tile service sees requested map regions. Use light interactive browsing only. Set VITE_OFFLINE=1 to disable tile requests. Browser tests use this mode with a fresh database and the real Leaflet map.
 
