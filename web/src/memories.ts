@@ -30,5 +30,5 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     const {detail} = await response.json().catch(() => ({}))
     throw new Error(typeof detail === 'string' ? detail : 'Could not complete the request. Check the API and your entry.')
   }
-  return response.json()
+  return response.status === 204 ? undefined as T : response.json()
 }

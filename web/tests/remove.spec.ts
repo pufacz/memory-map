@@ -1,0 +1,28 @@
+import { expect,test } from '@playwright/test'
+
+test('delete asks first and then removes the entry', async ({page}) => {
+  await page.goto('/')
+  await expect(page.locator('.empty, .row').first()).toBeVisible()
+  await page.getByRole('button',{name:'Pin map centre'}).click()
+  await page.getByLabel('Title').fill('Wrong turn')
+  await page.getByLabel('Date').fill('2025-05-21')
+  await page.getByLabel('Tags').fill('lost')
+  await page.getByRole('button',{name:'Save memory'}).click()
+  await expect(page.getByRole('heading',{name:'Wrong turn'})).toBeVisible()
+  await page.getByText('All memories',{exact:false}).click()
+  await page.getByLabel('Filter by tag').selectOption('lost')
+  await page.locator('.row').click()
+  let question = ''
+  page.once('dialog', dialog => { question = dialog.message(); return dialog.dismiss() })
+  await page.getByRole('button',{name:'Delete'}).click()
+  expect(question).toBe('Delete "Wrong turn"? This also deletes its photo.')
+  await expect(page.getByRole('heading',{name:'Wrong turn'})).toBeVisible()
+  page.once('dialog', dialog => dialog.accept())
+  await page.getByRole('button',{name:'Delete'}).click()
+  await expect(page.getByRole('heading',{name:'My memories'})).toBeVisible()
+  await expect(page.locator('.row',{hasText:'Wrong turn'})).toHaveCount(0)
+  await expect(page.locator('.heading span')).not.toHaveText('0 memories')
+  await page.reload()
+  await expect(page.locator('.empty, .row').first()).toBeVisible()
+  await expect(page.locator('.row',{hasText:'Wrong turn'})).toHaveCount(0)
+})

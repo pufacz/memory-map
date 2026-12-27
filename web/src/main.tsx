@@ -62,6 +62,21 @@ function App() {
     }
   }
 
+  async function remove(memory: Memory) {
+    if (busy || !window.confirm(`Delete "${memory.title}"? This also deletes its photo.`)) return
+    setBusy(true); setError('')
+    try {
+      await api<void>('memories/' + memory.id, {method:'DELETE'})
+      setItems(previous => previous.filter(m => m.id !== memory.id))
+      if (!items.some(m => m.id !== memory.id && m.tags.includes(filter))) setFilter('')
+      setSelected(undefined)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return <main>
     <aside>
       <header><svg width="35" height="38" viewBox="0 0 36 40" aria-hidden="true">
@@ -116,6 +131,7 @@ function App() {
           <small>Synthetic JPEG or PNG only · 8 MiB max<br/>This lab keeps original photo metadata.</small>
           <button className="save" disabled={busy}>{busy ? 'Saving…' : pin ? 'Save memory' : 'Attach photo'}</button>
         </form>}
+        {selected && <button className="delete" disabled={busy} onClick={() => remove(selected)}>Delete</button>}
       </div>
     </aside>
     <Atlas items={visible} selected={selected} pin={pin} onOpen={show} onPick={point => {

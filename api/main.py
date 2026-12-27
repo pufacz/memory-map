@@ -99,6 +99,14 @@ def create_app(
     def detail(row: Memory = Depends(find)) -> MemoryView:
         return MemoryView.of(row)
 
+    @app.delete("/memories/{memory_id}", status_code=204)
+    def remove(row: Memory = Depends(find), db: Session = Depends(session)) -> None:
+        key = row.photo_key
+        db.delete(row)
+        db.commit()
+        if key:
+            photos.delete(key)
+
     @app.post("/memories/{memory_id}/photo", status_code=201)
     def attach(
         file: UploadFile, row: Memory = Depends(find), db: Session = Depends(session)
