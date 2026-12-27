@@ -16,6 +16,10 @@ export function displayDate(value: string) {
   return new Intl.DateTimeFormat('en-GB', {dateStyle:'long', timeZone:'UTC'}).format(new Date(value))
 }
 
+export function countLabel(count: number) {
+  return count + (count === 1 ? ' memory' : ' memories')
+}
+
 export function sorted(items: Memory[]) {
   return [...items].sort((a,b) => b.date.localeCompare(a.date) || b.id - a.id)
 }

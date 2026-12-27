@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 test('pin a memory, upload one photo and reopen it after reload', async ({page}) => {
   await page.goto('/')
   await expect(page.getByText('Where will you begin?')).toBeVisible()
+  await expect(page.locator('.heading span')).toHaveText('0 memories')
   await page.locator('.map').click({position:{x:140,y:145}})
   await page.getByLabel('Title').fill('Evening light')
   await page.getByLabel('Date').fill('2025-05-17')
@@ -12,6 +13,7 @@ test('pin a memory, upload one photo and reopen it after reload', async ({page})
   await page.getByRole('button',{name:'Save memory'}).click()
   await expect(page.getByRole('heading',{name:'Evening light'})).toBeVisible()
   await page.reload()
+  await expect(page.locator('.heading span')).toHaveText('1 memory')
   await page.getByRole('button',{name:/Evening light/}).first().click()
   await expect(page.getByText('The last train home.')).toBeVisible()
   await expect(page.getByText('17 May 2025')).toBeVisible()
@@ -48,4 +50,11 @@ test('portrait photo is upright in the journal and its original is unchanged', a
   const thumbnail = page.locator('.row',{hasText:'Portrait view'}).locator('img')
   await expect(thumbnail).toBeVisible()
   await expect(thumbnail).toHaveCSS('image-orientation','from-image')
+})
+
+test('shows no memory count when the journal cannot be loaded', async ({page}) => {
+  await page.route(/\/api\/memories\?limit=500$/, route => route.abort())
+  await page.goto('/')
+  await expect(page.getByRole('alert')).toContainText('Cannot reach your journal')
+  await expect(page.locator('.heading span')).toHaveCount(0)
 })

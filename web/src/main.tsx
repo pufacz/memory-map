@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Atlas } from './Atlas'
-import { api, coordinates, displayDate, parseTags, sorted, type Memory, type Point } from './memories'
+import { api, coordinates, countLabel, displayDate, parseTags, sorted, type Memory, type Point } from './memories'
 import './style.css'
 
 function App() {
@@ -71,7 +71,7 @@ function App() {
         {(selected || pin) && <button className="back" disabled={busy} onClick={() => show()}>← All memories</button>}
         {error && <p role="alert">{error}</p>}
         {!pin && !selected && <>
-          <div className="heading"><h1>My memories</h1><span>{visible.length}</span></div>
+          <div className="heading"><h1>My memories</h1>{today && <span>{countLabel(visible.length)}</span>}</div>
           <p>Click anywhere on the map to add a memory.</p>
           {tags.length > 0 && <label className="tag-filter">Filter by tag
             <select value={filter} onChange={event => setFilter(event.target.value)}>
