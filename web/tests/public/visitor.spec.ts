@@ -8,6 +8,7 @@ test('a visitor can look at everything and change nothing', async ({page}) => {
   await expect(page.locator('.pin')).toHaveCount(2)
   await expect(page.locator('.row img')).toHaveAttribute('src',API+'/memories/2/photo/thumbnail/320')
   await expect(page.getByRole('button',{name:'Pin map centre'})).toHaveCount(0)
+  await expect(page.getByRole('button',{name:'My location'})).toHaveCount(0)
   await expect(page.getByText('Click anywhere on the map')).toHaveCount(0)
   await page.locator('.map').click({position:{x:60,y:60}})
   await expect(page.getByRole('heading',{name:'My memories'})).toBeVisible()
