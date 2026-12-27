@@ -40,8 +40,6 @@ time { margin: 4px 0; font-weight: 400 }
 .pin::before { content: ''; position: absolute; inset: 0; border-radius: 50% 50% 50% 0; rotate: -45deg; background: #1d5e54; border: 3px solid white; box-shadow: -2px 3px 8px #18312d60 }
 .pin::after { content: ''; position: absolute; inset: 10px; background: white; border-radius: 50% }
 .pin.active::before { background: #d84e32 }
-/* Baseline B01 displays pixels as stored. */
-article img,.row img { image-orientation: none }
 .locate { position: absolute; z-index: 500; top: 20px; left: 50%; transform: translateX(-50%); background: white; padding: 10px 20px; border-radius: 30px; box-shadow: 0 3px 18px #18312d30; white-space: nowrap; font-size: 14px }
 .locate span { font-size: 22px; vertical-align: middle; margin-right: 5px }
 @media (max-width: 720px) {
