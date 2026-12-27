@@ -77,3 +77,42 @@ def thumbnail(data: bytes, size: int) -> bytes:
         output = BytesIO()
         result.save(output, "JPEG", quality=86)
         return output.getvalue()
+
+
+MAX_EDGE = 2048
+
+
+def clean(data: bytes) -> bytes:
+    """Save the upright pixels again, without EXIF, text or a colour profile.
+
+    The size limit keeps later decoding cheap on a small server.
+    """
+    with decoded(data) as image:
+        kind = image.format
+        mode = "RGBA" if kind == "PNG" and image.has_transparency_data else "RGB"
+        pixels = image if image.mode == mode else image.convert(mode)
+        pixels.thumbnail((MAX_EDGE, MAX_EDGE), Image.Resampling.LANCZOS)
+        turn = image.getexif().get(274, 1)
+        pixels.getexif()[274] = turn
+        ImageOps.exif_transpose(pixels, in_place=True)
+        result = Image.new(mode, pixels.size)
+        result.paste(pixels)
+        output = BytesIO()
+        result.save(output, kind, quality=90)
+        return output.getvalue()
+
+
+class CleanStorage:
+    """Store only cleaned photos, whatever storage is behind it."""
+
+    def __init__(self, inner: StoragePort):
+        self.inner = inner
+
+    def put(self, data: bytes) -> str:
+        return self.inner.put(clean(data))
+
+    def read(self, key: str) -> bytes:
+        return self.inner.read(key)
+
+    def delete(self, key: str) -> None:
+        self.inner.delete(key)

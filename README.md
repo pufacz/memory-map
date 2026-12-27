@@ -1,6 +1,6 @@
 # Memory Map
 
-A private, local map journal for synthetic data. Pick a point, enter a title, date and notes, then optionally attach one JPEG or PNG. The journal shows the latest 500 entries. A label above the list, such as "12 memories", counts the listed entries and follows the tag filter. A saved entry can receive a photo later. A failed upload leaves the entry available for retry.
+A private, local map journal for synthetic data. Pick a point, enter a title, date and notes, then optionally attach one JPEG or PNG. The journal shows the latest 500 entries. A label above the list, such as "12 memories", counts the listed entries and follows the tag filter. A saved entry can receive a photo later. A failed upload leaves the entry available for retry. **Delete** removes an entry and its photo after a question.
 
 ## Fixes and features since the baseline
 
@@ -43,9 +43,20 @@ Install the single browser once with `cd web` and `npx playwright install chromi
 
 Use `make e2e` to regenerate the fixtures and run only Chromium on ports 4173 and 8173. For a schema change run `uv run alembic revision --autogenerate -m "description"` in api, review the migration and exercise both directions on disposable data.
 
+## Public mode
+
+Public mode is for a hosted demo with made-up entries. Everyone can read, and one GitHub user can add and delete after signing in. It is off unless `MEMORY_PUBLIC=1`. The API then refuses to start if any setting in [.env.example](.env.example) is missing.
+
+- **Sign-in:** the API sends the owner to GitHub, checks the numeric GitHub ID and gives the web app a token that is valid for 8 hours. The token stays in that browser tab. Every request that is not a read needs it.
+- **Storage:** the database is copied to Azure Blob Storage after each change, before the API answers. If the copy fails, the change is undone and an error is shown. Run only one copy of the API.
+- **Photos:** a photo is turned upright, limited to 2048 pixels and saved again without EXIF. The original is not kept.
+- **Web app:** build it with `VITE_API_URL` set to the API address and `BASE_PATH` set to its folder, for example `/memory-map/`.
+
+The browser tests in `web/tests/public` use a stand-in for the API.
+
 ## Boundaries and baseline
 
-Keep this unauthenticated lab on loopback. SQLite and uploads live under ignored data/ or MEMORY_DATA. No client data or personal images. Photo validation limits accepted files to 8 MiB and 24 megapixels. P1 retains original bytes including EXIF until F03. Fixtures are original drawings generated with Pillow, with synthetic GPS, timestamp and orientation. No external photos or licences are required.
+Local mode has no sign-in, so keep it on loopback. Only public mode may be reachable from the internet. SQLite and uploads live under ignored data/ or MEMORY_DATA. No client data or personal images. Photo validation limits accepted files to 8 MiB and 24 megapixels. Local mode retains original bytes including EXIF until F03. Fixtures are original drawings generated with Pillow, with synthetic GPS, timestamp and orientation. No external photos or licences are required.
 
 The `baseline-1` tag intentionally ignores orientation (B01, rotated.jpg), reverses coordinates in GET /memories/near (B04) and skips entries on later pages (B05). The near radius uses decimal degrees. For B03 and B06 use the inert review cases in api/tests/review_cases.json. The live API rejects invalid uploads and uses server-generated storage keys. Do not deploy the baseline.
 

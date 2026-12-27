@@ -1,11 +1,26 @@
+import hashlib
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
+from threading import Lock
 
+from auth import GitHubLogin, Login, protect
 from database import data_path, database_url, migrate
-from fastapi import Depends, FastAPI, HTTPException, Query, Response, UploadFile
+from demo import seed
+from fastapi import (
+    Depends,
+    FastAPI,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+)
+from fastapi.responses import JSONResponse
 from memory_media.photos import (
     MAX_BYTES,
     THUMBNAIL_SIZES,
+    CleanStorage,
     LocalStorage,
     StoragePort,
     thumbnail,
@@ -13,6 +28,8 @@ from memory_media.photos import (
 )
 from models import Memory, MemoryInput, MemoryView
 from ports import Clock, Geocoder, LocalClock, OfflineGeocoder
+from settings import Settings, load_settings
+from snapshots import Keeper, SnapshotConflict, SnapshotStore, SnapshotUnavailable
 from sqlalchemy import func, update
 from sqlmodel import Session, create_engine, select
 
@@ -22,15 +39,35 @@ def create_app(
     storage: StoragePort | None = None,
     clock: Clock = LocalClock(),
     geocoder: Geocoder = OfflineGeocoder(),
+    snapshots: SnapshotStore | None = None,
+    settings: Settings | None = None,
+    login: Login | None = None,
 ):
     folder = folder or data_path()
+    if settings:
+        if not (storage and snapshots):
+            raise ValueError("The public app needs lasting storage")
+        storage = CleanStorage(storage)
     photos = storage or LocalStorage(folder / "uploads")
+    keeper = Keeper(folder / "memories.db", snapshots) if snapshots else None
+    # One write at a time, from the first statement until the copy is stored.
+    writing = Lock()
 
     @asynccontextmanager
     async def lifespan(app):
         url = database_url(folder)
+        if keeper:
+            # Only the stored version counts, not a file left by an earlier start.
+            keeper.database.unlink(missing_ok=True)
+        restored = keeper.restore() if keeper else True
         migrate(url)
         app.state.engine = create_engine(url, connect_args={"check_same_thread": False})
+        if not restored:
+            seed(app.state.engine, photos)
+            try:
+                keeper.save()
+            except SnapshotConflict:
+                pass  # Another copy was first, and its version is loaded now.
         try:
             yield
         finally:
@@ -38,6 +75,27 @@ def create_app(
 
     app = FastAPI(title="Memory Map", lifespan=lifespan)
     app.state.geocoder = geocoder
+    if settings:
+        protect(app, settings, login or GitHubLogin(settings))
+
+    @app.exception_handler(SnapshotUnavailable)
+    def unavailable(request, error):
+        text = "Could not save. Nothing was changed. Try again."
+        if request.method == "GET":
+            text = "Storage is not available. Try again."
+        return JSONResponse({"detail": text}, 503)
+
+    @app.exception_handler(SnapshotConflict)
+    def conflict(request, error):
+        return JSONResponse(
+            {"detail": "The journal changed elsewhere. Try again."}, 409
+        )
+
+    def commit(db: Session):
+        """Commit, and answer only after the lasting copy is stored too."""
+        db.commit()
+        if keeper:
+            keeper.save()
 
     def session():
         with Session(app.state.engine) as db:
@@ -49,6 +107,10 @@ def create_app(
             raise HTTPException(404, "Memory not found")
         return row
 
+    @app.get("/health")
+    def health():
+        return {"commit": os.getenv("MEMORY_COMMIT") or "local"}
+
     @app.get("/today")
     def today():
         return {"date": clock.today()}
@@ -56,10 +118,11 @@ def create_app(
     @app.post("/memories", status_code=201)
     def create(body: MemoryInput, db: Session = Depends(session)) -> MemoryView:
         row = Memory.model_validate(body)
-        db.add(row)
-        db.commit()
-        db.refresh(row)
-        return MemoryView.of(row)
+        with writing:
+            db.add(row)
+            commit(db)
+            db.refresh(row)
+            return MemoryView.of(row)
 
     @app.get("/memories")
     def memories(
@@ -99,6 +162,16 @@ def create_app(
     def detail(row: Memory = Depends(find)) -> MemoryView:
         return MemoryView.of(row)
 
+    @app.delete("/memories/{memory_id}", status_code=204)
+    def remove(memory_id: int, db: Session = Depends(session)) -> None:
+        with writing:
+            row = find(memory_id, db)
+            key = row.photo_key
+            db.delete(row)
+            commit(db)
+        if key:
+            photos.delete(key)
+
     @app.post("/memories/{memory_id}/photo", status_code=201)
     def attach(
         file: UploadFile, row: Memory = Depends(find), db: Session = Depends(session)
@@ -114,19 +187,23 @@ def create_app(
             raise HTTPException(422, str(exc)) from exc
         key = photos.put(data)
         try:
-            result = db.execute(
-                update(Memory)
-                .where(Memory.id == row.id, Memory.photo_key.is_(None))
-                .values(photo_key=key, photo_type=mime)
-            )
-            if result.rowcount != 1:
-                raise HTTPException(409, "This memory already has a photo")
-            db.commit()
+            with writing:
+                result = db.execute(
+                    update(Memory)
+                    .where(Memory.id == row.id, Memory.photo_key.is_(None))
+                    .values(photo_key=key, photo_type=mime)
+                )
+                if result.rowcount != 1:
+                    raise HTTPException(409, "This memory already has a photo")
+                commit(db)
+                db.refresh(row)
+                return MemoryView.of(row)
+        except SnapshotUnavailable:
+            # The save can have arrived without an answer. Then the photo is needed.
+            raise
         except Exception:
             photos.delete(key)
             raise
-        db.refresh(row)
-        return MemoryView.of(row)
 
     def read_photo(row: Memory) -> bytes:
         if not row.photo_key:
@@ -136,29 +213,52 @@ def create_app(
         except (ValueError, FileNotFoundError) as exc:
             raise HTTPException(404, "Photo unavailable") from exc
 
+    def picture(request: Request, row: Memory, kind: str, make, mime: str):
+        headers = {"X-Content-Type-Options": "nosniff"}
+        if settings and row.photo_key:
+            # An ID can be used again after a delete, so browsers must always ask.
+            name = f"{row.photo_key}/{kind}".encode()
+            tag = f'"{hashlib.sha256(name).hexdigest()[:32]}"'
+            headers |= {"Cache-Control": "no-cache", "ETag": tag}
+            if tag in request.headers.get("if-none-match", ""):
+                return Response(status_code=304, headers=headers)
+        return Response(make(), media_type=mime, headers=headers)
+
     @app.get("/memories/{memory_id}/photo/thumbnail/{size}")
-    def preview(size: int, row: Memory = Depends(find)):
+    def preview(size: int, request: Request, row: Memory = Depends(find)):
         """Fit an upright JPEG within 128, 320 or 640 pixels without enlarging it."""
         if size not in THUMBNAIL_SIZES:
             raise HTTPException(422, "Unsupported thumbnail size")
         try:
-            data = thumbnail(read_photo(row), size)
+            return picture(
+                request,
+                row,
+                str(size),
+                lambda: thumbnail(read_photo(row), size),
+                "image/jpeg",
+            )
         except ValueError as exc:
             raise HTTPException(422, "Invalid source photo") from exc
-        return Response(
-            data, media_type="image/jpeg", headers={"X-Content-Type-Options": "nosniff"}
-        )
 
     @app.get("/memories/{memory_id}/photo")
-    def photo(row: Memory = Depends(find)):
-        data = read_photo(row)
-        return Response(
-            data,
-            media_type=row.photo_type,
-            headers={"X-Content-Type-Options": "nosniff"},
-        )
+    def photo(request: Request, row: Memory = Depends(find)):
+        return picture(request, row, "full", lambda: read_photo(row), row.photo_type)
 
     return app
 
 
-app = create_app()
+def from_environment() -> FastAPI:
+    settings = load_settings(os.environ)
+    if not settings:
+        return create_app()
+    from cloud import BlobSnapshots, BlobStorage, connect
+
+    container = connect(settings.storage_url)
+    return create_app(
+        storage=BlobStorage(container),
+        snapshots=BlobSnapshots(container),
+        settings=settings,
+    )
+
+
+app = from_environment()

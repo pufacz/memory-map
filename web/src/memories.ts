@@ -1,3 +1,5 @@
+import { API, token } from './session'
+
 export type Point = { latitude: number; longitude: number }
 export type Memory = Point & { id: number; title: string; date: string; notes: string; has_photo: boolean; tags: string[] }
 
@@ -24,11 +26,16 @@ export function sorted(items: Memory[]) {
   return [...items].sort((a,b) => b.date.localeCompare(a.date) || b.id - a.id)
 }
 
+export class SignInExpired extends Error {}
+
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch('/api/' + path, init)
+  const owner = token()
+  if (init && owner) init = {...init, headers:{...init.headers, Authorization:'Bearer ' + owner}}
+  const response = await fetch(API + '/' + path, init)
+  if (response.status === 401) throw new SignInExpired('Your sign-in has expired.')
   if (!response.ok) {
     const {detail} = await response.json().catch(() => ({}))
     throw new Error(typeof detail === 'string' ? detail : 'Could not complete the request. Check the API and your entry.')
   }
-  return response.json()
+  return response.status === 204 ? undefined as T : response.json()
 }

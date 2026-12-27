@@ -1,8 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Atlas } from './Atlas'
-import { api, coordinates, countLabel, displayDate, parseTags, sorted, type Memory, type Point } from './memories'
+import { api, coordinates, countLabel, displayDate, parseTags, SignInExpired, sorted, type Memory, type Point } from './memories'
+import { API, arrive, onRenewed, photoUrl, PROBLEMS, PUBLIC, signOut, token } from './session'
 import './style.css'
+
+const problem = arrive()
 
 function App() {
   const [items,setItems] = useState<Memory[]>([])
@@ -13,13 +16,29 @@ function App() {
   const [selected,setSelected] = useState<Memory>()
   const [today,setToday] = useState('')
   const [busy,setBusy] = useState(false)
-  const [error,setError] = useState('')
+  const [error,setError] = useState(problem ? PROBLEMS[problem] : '')
+  const [canEdit,setCanEdit] = useState(!PUBLIC || token() !== null)
+  const [expired,setExpired] = useState(false)
+  const [waking,setWaking] = useState(false)
 
   useEffect(() => {
+    const timer = PUBLIC ? setTimeout(() => setWaking(true),2000) : undefined
     Promise.all([api<Memory[]>('memories?limit=500'),api<{date:string}>('today')])
       .then(([list,clock]) => {setItems(list); setToday(clock.date)})
-      .catch(() => setError('Cannot reach your journal. Start the API and reload.'))
+      .catch(() => setError(PUBLIC ? 'The demo is not available right now. Try again in a minute.'
+        : 'Cannot reach your journal. Start the API and reload.'))
+      .finally(() => {clearTimeout(timer); setWaking(false)})
+    return () => clearTimeout(timer)
   }, [])
+
+  useEffect(() => {
+    if (expired) return onRenewed(() => {setExpired(false); setError('')})
+  }, [expired])
+
+  function leave() {
+    signOut()
+    setCanEdit(false); setExpired(false); setError(''); setPin(undefined)
+  }
 
   function show(memory?:Memory) {
     if (busy) return
@@ -32,7 +51,7 @@ function App() {
     const form = new FormData(event.currentTarget)
     const file = form.get('photo') as File
     if (file && file.size > 8388608) { setError('Choose a photo under 8 MiB.'); return }
-    setBusy(true); setError('')
+    setBusy(true); setError(''); setExpired(false)
     let memory = selected
     try {
       if (pin) {
@@ -51,6 +70,7 @@ function App() {
         memory = await api<Memory>('memories/' + memory.id + '/photo',{method:'POST',body:upload})
       }
     } catch (e) {
+      setExpired(e instanceof SignInExpired)
       setError((memory ? 'Photo not saved. ' : '') + (e instanceof Error ? e.message : 'Try again.'))
     } finally {
       if (memory) {
@@ -62,6 +82,22 @@ function App() {
     }
   }
 
+  async function remove(memory: Memory) {
+    if (busy || !window.confirm(`Delete "${memory.title}"? This also deletes its photo.`)) return
+    setBusy(true); setError(''); setExpired(false)
+    try {
+      await api<void>('memories/' + memory.id, {method:'DELETE'})
+      setItems(previous => previous.filter(m => m.id !== memory.id))
+      if (!items.some(m => m.id !== memory.id && m.tags.includes(filter))) setFilter('')
+      setSelected(undefined)
+    } catch (e) {
+      setExpired(e instanceof SignInExpired)
+      setError(e instanceof Error ? e.message : 'Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return <main>
     <aside>
       <header><svg width="35" height="38" viewBox="0 0 36 40" aria-hidden="true">
@@ -69,10 +105,11 @@ function App() {
       </svg>Memory Map</header>
       <div className="panel">
         {(selected || pin) && <button className="back" disabled={busy} onClick={() => show()}>← All memories</button>}
-        {error && <p role="alert">{error}</p>}
+        {error && <p role="alert">{error}{expired && <> <a href={API + '/auth/login'} target="_blank" rel="noopener">Sign in again</a>, then save once more here.</>}</p>}
+        {waking && <p role="status">Waking up the demo. This can take up to a minute.</p>}
         {!pin && !selected && <>
           <div className="heading"><h1>My memories</h1>{today && <span>{countLabel(visible.length)}</span>}</div>
-          <p>Click anywhere on the map to add a memory.</p>
+          <p>{canEdit ? 'Click anywhere on the map to add a memory.' : 'A demo with made-up entries. Choose a pin or an entry to open it.'}</p>
           {tags.length > 0 && <label className="tag-filter">Filter by tag
             <select value={filter} onChange={event => setFilter(event.target.value)}>
               <option value="">All tags</option>
@@ -86,11 +123,12 @@ function App() {
               <path fill="#84a89a" d="M28 65L64 32l50 54H28z"/><path fill="#285753" d="M28 51l54 23 37-22 21 9v25H28z"/></g>
               <path stroke="#bfa374" strokeWidth="14" opacity=".55" d="M54 15l53-5"/>
             </svg>
-            <h2>Where will you begin?</h2>
-            <p>Your first pin will appear here with its date, notes and photo.</p>
+            {canEdit ? <><h2>Where will you begin?</h2>
+            <p>Your first pin will appear here with its date, notes and photo.</p></>
+              : <h2>There are no entries right now.</h2>}
           </div>}
           {visible.map(item => <button key={item.id} className="row" onClick={() => show(item)}>
-            {item.has_photo ? <img alt="" src={'/api/memories/'+item.id+'/photo'} loading="lazy"/> : <span className="stamp">✦</span>}
+            {item.has_photo ? <img alt="" src={photoUrl(item.id,320)} loading="lazy"/> : <span className="stamp">✦</span>}
             <span><strong>{item.title}</strong><time>{displayDate(item.date)}</time></span>›
           </button>)}
         </>}
@@ -100,10 +138,10 @@ function App() {
           {selected.tags.length > 0 && <ul aria-label="Tags" className="tags">
             {selected.tags.map(tag => <li key={tag}>{tag}</li>)}
           </ul>}
-          {selected.has_photo && <img alt={'Photo for '+selected.title} src={'/api/memories/'+selected.id+'/photo'}/>}
+          {selected.has_photo && <img alt={'Photo for '+selected.title} src={photoUrl(selected.id)}/>}
           <p className="notes">{selected.notes}</p>
         </article>}
-        {(pin || (selected && !selected.has_photo)) && <form onSubmit={save} key={selected?.id ?? 'new'}>
+        {canEdit && (pin || (selected && !selected.has_photo)) && <form onSubmit={save} key={selected?.id ?? 'new'}>
           {pin && <>
             <h1>New memory</h1><p className="coords">{coordinates(pin)}</p>
             <label>Title<input name="title" placeholder="A moment to remember" maxLength={120} required pattern=".*\S.*"/></label>
@@ -113,12 +151,14 @@ function App() {
             <label>Notes<textarea name="notes" rows={4} maxLength={4000} placeholder="What happened here?"/></label>
           </>}
           <label>Photo<input type="file" name="photo" accept="image/png,image/jpeg" required={!pin}/></label>
-          <small>Synthetic JPEG or PNG only · 8 MiB max<br/>This lab keeps original photo metadata.</small>
+          <small>Synthetic JPEG or PNG only · 8 MiB max<br/>{PUBLIC ? 'Hidden photo data is removed.' : 'This lab keeps original photo metadata.'}</small>
           <button className="save" disabled={busy}>{busy ? 'Saving…' : pin ? 'Save memory' : 'Attach photo'}</button>
         </form>}
+        {canEdit && selected && <button className="delete" disabled={busy} onClick={() => remove(selected)}>Delete</button>}
+        {PUBLIC && <footer>{canEdit ? <button disabled={busy} onClick={leave}>Sign out</button> : <a href={API + '/auth/login'}>Owner sign-in</a>}</footer>}
       </div>
     </aside>
-    <Atlas items={visible} selected={selected} pin={pin} onOpen={show} onPick={point => {
+    <Atlas items={visible} selected={selected} pin={pin} canEdit={canEdit} onOpen={show} onPick={point => {
       if (!busy && today) {setError(''); setSelected(undefined); setPin(point)}
     }}/>
   </main>
