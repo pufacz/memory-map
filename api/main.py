@@ -1,14 +1,26 @@
+import hashlib
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 from threading import Lock
 
+from auth import GitHubLogin, Login, protect
 from database import data_path, database_url, migrate
 from demo import seed
-from fastapi import Depends, FastAPI, HTTPException, Query, Response, UploadFile
+from fastapi import (
+    Depends,
+    FastAPI,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+)
 from fastapi.responses import JSONResponse
 from memory_media.photos import (
     MAX_BYTES,
     THUMBNAIL_SIZES,
+    CleanStorage,
     LocalStorage,
     StoragePort,
     thumbnail,
@@ -16,6 +28,7 @@ from memory_media.photos import (
 )
 from models import Memory, MemoryInput, MemoryView
 from ports import Clock, Geocoder, LocalClock, OfflineGeocoder
+from settings import Settings, load_settings
 from snapshots import Keeper, SnapshotConflict, SnapshotStore, SnapshotUnavailable
 from sqlalchemy import func, update
 from sqlmodel import Session, create_engine, select
@@ -27,8 +40,14 @@ def create_app(
     clock: Clock = LocalClock(),
     geocoder: Geocoder = OfflineGeocoder(),
     snapshots: SnapshotStore | None = None,
+    settings: Settings | None = None,
+    login: Login | None = None,
 ):
     folder = folder or data_path()
+    if settings:
+        if not (storage and snapshots):
+            raise ValueError("The public app needs lasting storage")
+        storage = CleanStorage(storage)
     photos = storage or LocalStorage(folder / "uploads")
     keeper = Keeper(folder / "memories.db", snapshots) if snapshots else None
     # One write at a time, from the first statement until the copy is stored.
@@ -56,6 +75,8 @@ def create_app(
 
     app = FastAPI(title="Memory Map", lifespan=lifespan)
     app.state.geocoder = geocoder
+    if settings:
+        protect(app, settings, login or GitHubLogin(settings))
 
     @app.exception_handler(SnapshotUnavailable)
     def unavailable(request, error):
@@ -85,6 +106,10 @@ def create_app(
         if row is None:
             raise HTTPException(404, "Memory not found")
         return row
+
+    @app.get("/health")
+    def health():
+        return {"commit": os.getenv("MEMORY_COMMIT") or "local"}
 
     @app.get("/today")
     def today():
@@ -188,29 +213,52 @@ def create_app(
         except (ValueError, FileNotFoundError) as exc:
             raise HTTPException(404, "Photo unavailable") from exc
 
+    def picture(request: Request, row: Memory, kind: str, make, mime: str):
+        headers = {"X-Content-Type-Options": "nosniff"}
+        if settings and row.photo_key:
+            # An ID can be used again after a delete, so browsers must always ask.
+            name = f"{row.photo_key}/{kind}".encode()
+            tag = f'"{hashlib.sha256(name).hexdigest()[:32]}"'
+            headers |= {"Cache-Control": "no-cache", "ETag": tag}
+            if tag in request.headers.get("if-none-match", ""):
+                return Response(status_code=304, headers=headers)
+        return Response(make(), media_type=mime, headers=headers)
+
     @app.get("/memories/{memory_id}/photo/thumbnail/{size}")
-    def preview(size: int, row: Memory = Depends(find)):
+    def preview(size: int, request: Request, row: Memory = Depends(find)):
         """Fit an upright JPEG within 128, 320 or 640 pixels without enlarging it."""
         if size not in THUMBNAIL_SIZES:
             raise HTTPException(422, "Unsupported thumbnail size")
         try:
-            data = thumbnail(read_photo(row), size)
+            return picture(
+                request,
+                row,
+                str(size),
+                lambda: thumbnail(read_photo(row), size),
+                "image/jpeg",
+            )
         except ValueError as exc:
             raise HTTPException(422, "Invalid source photo") from exc
-        return Response(
-            data, media_type="image/jpeg", headers={"X-Content-Type-Options": "nosniff"}
-        )
 
     @app.get("/memories/{memory_id}/photo")
-    def photo(row: Memory = Depends(find)):
-        data = read_photo(row)
-        return Response(
-            data,
-            media_type=row.photo_type,
-            headers={"X-Content-Type-Options": "nosniff"},
-        )
+    def photo(request: Request, row: Memory = Depends(find)):
+        return picture(request, row, "full", lambda: read_photo(row), row.photo_type)
 
     return app
 
 
-app = create_app()
+def from_environment() -> FastAPI:
+    settings = load_settings(os.environ)
+    if not settings:
+        return create_app()
+    from cloud import BlobSnapshots, BlobStorage, connect
+
+    container = connect(settings.storage_url)
+    return create_app(
+        storage=BlobStorage(container),
+        snapshots=BlobSnapshots(container),
+        settings=settings,
+    )
+
+
+app = from_environment()
