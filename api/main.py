@@ -1,8 +1,11 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
+from threading import Lock
 
 from database import data_path, database_url, migrate
+from demo import seed
 from fastapi import Depends, FastAPI, HTTPException, Query, Response, UploadFile
+from fastapi.responses import JSONResponse
 from memory_media.photos import (
     MAX_BYTES,
     THUMBNAIL_SIZES,
@@ -13,6 +16,7 @@ from memory_media.photos import (
 )
 from models import Memory, MemoryInput, MemoryView
 from ports import Clock, Geocoder, LocalClock, OfflineGeocoder
+from snapshots import Keeper, SnapshotConflict, SnapshotStore, SnapshotUnavailable
 from sqlalchemy import func, update
 from sqlmodel import Session, create_engine, select
 
@@ -22,15 +26,29 @@ def create_app(
     storage: StoragePort | None = None,
     clock: Clock = LocalClock(),
     geocoder: Geocoder = OfflineGeocoder(),
+    snapshots: SnapshotStore | None = None,
 ):
     folder = folder or data_path()
     photos = storage or LocalStorage(folder / "uploads")
+    keeper = Keeper(folder / "memories.db", snapshots) if snapshots else None
+    # One write at a time, from the first statement until the copy is stored.
+    writing = Lock()
 
     @asynccontextmanager
     async def lifespan(app):
         url = database_url(folder)
+        if keeper:
+            # Only the stored version counts, not a file left by an earlier start.
+            keeper.database.unlink(missing_ok=True)
+        restored = keeper.restore() if keeper else True
         migrate(url)
         app.state.engine = create_engine(url, connect_args={"check_same_thread": False})
+        if not restored:
+            seed(app.state.engine, photos)
+            try:
+                keeper.save()
+            except SnapshotConflict:
+                pass  # Another copy was first, and its version is loaded now.
         try:
             yield
         finally:
@@ -38,6 +56,25 @@ def create_app(
 
     app = FastAPI(title="Memory Map", lifespan=lifespan)
     app.state.geocoder = geocoder
+
+    @app.exception_handler(SnapshotUnavailable)
+    def unavailable(request, error):
+        text = "Could not save. Nothing was changed. Try again."
+        if request.method == "GET":
+            text = "Storage is not available. Try again."
+        return JSONResponse({"detail": text}, 503)
+
+    @app.exception_handler(SnapshotConflict)
+    def conflict(request, error):
+        return JSONResponse(
+            {"detail": "The journal changed elsewhere. Try again."}, 409
+        )
+
+    def commit(db: Session):
+        """Commit, and answer only after the lasting copy is stored too."""
+        db.commit()
+        if keeper:
+            keeper.save()
 
     def session():
         with Session(app.state.engine) as db:
@@ -56,10 +93,11 @@ def create_app(
     @app.post("/memories", status_code=201)
     def create(body: MemoryInput, db: Session = Depends(session)) -> MemoryView:
         row = Memory.model_validate(body)
-        db.add(row)
-        db.commit()
-        db.refresh(row)
-        return MemoryView.of(row)
+        with writing:
+            db.add(row)
+            commit(db)
+            db.refresh(row)
+            return MemoryView.of(row)
 
     @app.get("/memories")
     def memories(
@@ -100,10 +138,12 @@ def create_app(
         return MemoryView.of(row)
 
     @app.delete("/memories/{memory_id}", status_code=204)
-    def remove(row: Memory = Depends(find), db: Session = Depends(session)) -> None:
-        key = row.photo_key
-        db.delete(row)
-        db.commit()
+    def remove(memory_id: int, db: Session = Depends(session)) -> None:
+        with writing:
+            row = find(memory_id, db)
+            key = row.photo_key
+            db.delete(row)
+            commit(db)
         if key:
             photos.delete(key)
 
@@ -122,19 +162,23 @@ def create_app(
             raise HTTPException(422, str(exc)) from exc
         key = photos.put(data)
         try:
-            result = db.execute(
-                update(Memory)
-                .where(Memory.id == row.id, Memory.photo_key.is_(None))
-                .values(photo_key=key, photo_type=mime)
-            )
-            if result.rowcount != 1:
-                raise HTTPException(409, "This memory already has a photo")
-            db.commit()
+            with writing:
+                result = db.execute(
+                    update(Memory)
+                    .where(Memory.id == row.id, Memory.photo_key.is_(None))
+                    .values(photo_key=key, photo_type=mime)
+                )
+                if result.rowcount != 1:
+                    raise HTTPException(409, "This memory already has a photo")
+                commit(db)
+                db.refresh(row)
+                return MemoryView.of(row)
+        except SnapshotUnavailable:
+            # The save can have arrived without an answer. Then the photo is needed.
+            raise
         except Exception:
             photos.delete(key)
             raise
-        db.refresh(row)
-        return MemoryView.of(row)
 
     def read_photo(row: Memory) -> bytes:
         if not row.photo_key:
