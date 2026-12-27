@@ -4,10 +4,11 @@ A private, local map journal for synthetic data. Pick a point, enter a title, da
 
 ## Fixes and features since the baseline
 
-The `main` branch includes the four changes below. The `baseline-0` and `baseline-1` tags remain available for controlled trials. Use a disposable database when trying them out. Opening an existing baseline database runs migration 0002, which adds an empty tag list to each saved memory. A downgrade drops the tags.
+The `main` branch includes the five changes below. The `baseline-0` and `baseline-1` tags remain available for controlled trials. Use a disposable database when trying them out. Opening an existing baseline database runs migration 0002, which adds an empty tag list to each saved memory. A downgrade drops the tags.
 
 | Change | Try it |
 |---|---|
+| B01 | Run `make fixtures` and add `data/fixtures/rotated.jpg` to a memory. The list and detail view follow its EXIF orientation, so it shows upright. The original file stays unchanged. |
 | F01 | Save two memories with different comma-separated tags. Select a tag in the journal to filter entries and map pins, then choose All tags. The API accepts a list of strings and supports exact, case-insensitive filtering with `GET /memories?tag=sea`. |
 | F04 | For a memory with a photo, call `GET /memories/1/photo/thumbnail/320` using its actual ID. Sizes 128, 320 and 640 bound the longest edge in pixels. The server generates upright JPEGs on demand and leaves the original unchanged. |
 | B04 | Query `GET /memories/near?latitude=52&longitude=21&radius=0.1` for nearby points. The inclusive radius is in decimal degrees. |
