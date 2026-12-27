@@ -1,4 +1,5 @@
 import { expect,test } from '@playwright/test'
+import { readFileSync } from 'node:fs'
 
 test('pin a memory, upload one photo and reopen it after reload', async ({page}) => {
   await page.goto('/')
@@ -26,4 +27,25 @@ test('pin a memory, upload one photo and reopen it after reload', async ({page})
   await page.getByRole('button',{name:'Pin map centre'}).click()
   await expect(page.getByLabel('Title')).toBeVisible()
   await page.screenshot({path:'test-results/mobile.png'})
+})
+
+test('portrait photo is upright in the journal and its original is unchanged', async ({page}) => {
+  await page.goto('/')
+  await expect(page.locator('.empty, .row').first()).toBeVisible()
+  await page.getByRole('button',{name:'Pin map centre'}).click()
+  await page.getByLabel('Title').fill('Portrait view')
+  await page.getByLabel('Date').fill('2025-05-19')
+  await page.getByLabel('Photo').setInputFiles('../data/fixtures/rotated.jpg')
+  await page.getByRole('button',{name:'Save memory'}).click()
+  await expect(page.getByRole('heading',{name:'Portrait view'})).toBeVisible()
+  const photo = page.locator('article img')
+  await expect.poll(() => photo.evaluate((img:HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true)
+  await expect.poll(() => photo.evaluate(img => img.clientHeight / img.clientWidth)).toBeCloseTo(1.5,1)
+  const original = await page.request.get((await photo.getAttribute('src'))!)
+  expect(original.ok()).toBe(true)
+  expect((await original.body()).equals(readFileSync('../data/fixtures/rotated.jpg'))).toBe(true)
+  await page.getByText('All memories',{exact:false}).click()
+  const thumbnail = page.locator('.row',{hasText:'Portrait view'}).locator('img')
+  await expect(thumbnail).toBeVisible()
+  await expect(thumbnail).toHaveCSS('image-orientation','from-image')
 })
