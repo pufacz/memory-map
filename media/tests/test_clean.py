@@ -1,7 +1,14 @@
 from io import BytesIO
+from random import Random
 
 import pytest
-from memory_media.photos import CleanStorage, LocalStorage, clean
+from memory_media.photos import (
+    MAX_BYTES,
+    CleanStorage,
+    LocalStorage,
+    clean,
+    thumbnail,
+)
 from memory_media.synthetic import draw_photo
 from PIL import Image, PngImagePlugin
 
@@ -78,3 +85,12 @@ def test_clean_storage_never_keeps_original(tmp_path):
     assert storage.read(key) == files[0] and len(opened(files[0]).getexif()) == 0
     storage.delete(key)
     assert list(tmp_path.iterdir()) == []
+
+
+def test_a_large_cleaned_photo_still_gets_a_thumbnail():
+    pixels = Random(1).randbytes(2048 * 2048 * 3)
+    stream = BytesIO()
+    Image.frombytes("RGB", (2048, 2048), pixels).quantize(128).save(stream, "PNG")
+    data = clean(stream.getvalue())
+    assert len(stream.getvalue()) < MAX_BYTES < len(data)
+    assert opened(thumbnail(data, 320)).size == (320, 320)

@@ -68,9 +68,14 @@ class BlobSnapshots:
         with available():
             try:
                 answer = self.blob.upload_blob(data, **options)
+                self.etag = answer["etag"]
             except (ResourceExistsError, ResourceModifiedError) as error:
-                raise SnapshotConflict from error
-        self.etag = answer["etag"]
+                # After a lost answer the library sends the file again. The second
+                # try then meets the first one, and that is not a conflict.
+                stream = self.blob.download_blob()
+                if stream.readall() != data:
+                    raise SnapshotConflict from error
+                self.etag = stream.properties.etag
 
 
 class BlobStorage:

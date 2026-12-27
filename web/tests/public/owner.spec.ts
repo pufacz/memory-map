@@ -104,8 +104,8 @@ test('a failed save keeps the form and shows the reason', async ({page}) => {
   await page.goto('/memory-map/#token=abc')
   await expect(page.locator('.row')).toHaveCount(2)
   await fill(page)
-  state.fail = {status:503,detail:'Could not save. Nothing was changed. Try again.'}
+  state.fail = {status:503,detail:'It is not clear if this was saved. Reload before you try again.'}
   await page.getByRole('button',{name:'Save memory'}).click()
-  await expect(page.getByRole('alert')).toHaveText('Could not save. Nothing was changed. Try again.')
+  await expect(page.getByRole('alert')).toHaveText('It is not clear if this was saved. Reload before you try again.')
   await expect(page.getByLabel('Title')).toHaveValue('New bridge')
 })

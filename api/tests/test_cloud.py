@@ -111,3 +111,27 @@ def test_photo_keys_are_checked(box, key):
         BlobStorage(box).read(key)
     with pytest.raises(ValueError):
         BlobStorage(box).delete(key)
+
+
+def lose_answer(box):
+    """Store the file but lose the answer. The Azure library then tries again."""
+    real = FakeBlob.upload_blob
+
+    def upload(blob, *args, **options):
+        real(blob, *args, **options)
+        return real(blob, *args, **options)
+
+    return upload
+
+
+@pytest.mark.parametrize("first", [True, False])
+def test_lost_answer_is_still_a_save(box, monkeypatch, first):
+    store = BlobSnapshots(box)
+    if not first:
+        store.save(b"0")
+    with monkeypatch.context() as patch:
+        patch.setattr(FakeBlob, "upload_blob", lose_answer(box))
+        store.save(b"1")
+    assert box.blobs["memories.db"][0] == b"1"
+    store.save(b"2")
+    assert box.blobs["memories.db"][0] == b"2"

@@ -48,11 +48,38 @@ Use `make e2e` to regenerate the fixtures and run only Chromium on ports 4173 an
 Public mode is for a hosted demo with made-up entries. Everyone can read, and one GitHub user can add and delete after signing in. It is off unless `MEMORY_PUBLIC=1`. The API then refuses to start if any setting in [.env.example](.env.example) is missing.
 
 - **Sign-in:** the API sends the owner to GitHub, checks the numeric GitHub ID and gives the web app a token that is valid for 8 hours. The token stays in that browser tab. Every request that is not a read needs it.
-- **Storage:** the database is copied to Azure Blob Storage after each change, before the API answers. If the copy fails, the change is undone and an error is shown. Run only one copy of the API.
+- **Storage:** the database is copied to Azure Blob Storage after each change, before the API answers. If the API cannot tell whether the copy arrived, it asks you to reload and check. Run only one copy of the API.
 - **Photos:** a photo is turned upright, limited to 2048 pixels and saved again without EXIF. The original is not kept.
 - **Web app:** build it with `VITE_API_URL` set to the API address and `BASE_PATH` set to its folder, for example `/memory-map/`.
 
 The browser tests in `web/tests/public` use a stand-in for the API.
+
+## Publish
+
+The web app runs on GitHub Pages and the API on Azure Container Apps. `infra/setup.py` creates the Azure parts in the group `rg-memory-map`. It works only with the subscription ID in `MEMORY_AZURE_SUBSCRIPTION` in your `.env` file, and it refuses company subscriptions.
+
+**First setup**
+
+1. In the repo settings, create the environment `production` and allow only the branch `main`. Do this first, because Azure trusts every workflow that can use this environment. Check that `gh api repos/pufacz/memory-map/environments/production/deployment-branch-policies` lists only `main`.
+2. Run `uv run infra/setup.py plan`. It only reads. Check that `gh api repos/pufacz/memory-map/actions/oidc/customization/sub` shows the same `sub_claim_prefix` as `subjectPrefix` in [main.bicep](infra/main.bicep). Azure refuses the deployment if they differ.
+3. Run `uv run infra/setup.py base`. It prints the API address and a callback address.
+4. Create a [GitHub OAuth app](https://github.com/settings/developers) with that callback address. Make the package `memory-map-api` public.
+5. Run `uv run infra/setup.py app --commit <full commit ID on main>`. Type the client secret there and nowhere else.
+6. In the repo settings, set Pages to **GitHub Actions**. Add the repository variables `API_URL`, `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`.
+7. Run the latest **Publish** workflow again.
+
+**Normal use:** merging to `main` publishes the change after CI passes. If the new API does not answer, the site is not changed.
+
+| Need | Command |
+|---|---|
+| Stop the API and its costs | `uv run infra/setup.py stop` |
+| Start it again | `uv run infra/setup.py start` |
+| Change the client secret, or sign out everywhere | Run the `app` step again |
+| Delete everything on Azure | `uv run infra/setup.py remove` |
+
+The budget sends an email at EUR 1 and EUR 2 a month. It does not stop anything.
+
+**Undo a change to the data:** stop the API. In the Azure portal, open the storage account, the container `journal` and the file `memories.db`. Under **Versions**, make an earlier version current, and then start the API. Restore a deleted photo in the same way. Versions are kept for 7 days.
 
 ## Boundaries and baseline
 

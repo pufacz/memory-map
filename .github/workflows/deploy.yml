@@ -1,0 +1,112 @@
+name: Publish
+# Runs after CI. Only a passed push to main in this repo gets further than the checks below.
+on:
+  workflow_run:
+    workflows: [Check Memory Map]
+    types: [completed]
+permissions:
+  contents: read
+# Only runs that can publish wait for each other. Any other run gets its own group,
+# because a newer waiting run cancels an older one in the same group.
+concurrency:
+  group: >-
+    ${{ github.event.workflow_run.event == 'push' &&
+    github.event.workflow_run.head_branch == 'main' &&
+    github.event.workflow_run.head_repository.full_name == github.repository &&
+    'publish-main' || github.run_id }}
+  cancel-in-progress: false
+env:
+  COMMIT: ${{ github.event.workflow_run.head_sha }}
+  IMAGE: ghcr.io/pufacz/memory-map-api:${{ github.event.workflow_run.head_sha }}
+jobs:
+  image:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      newest: ${{ steps.newest.outputs.newest }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.COMMIT }}
+          persist-credentials: false
+      - id: newest
+        name: Skip a commit that main has already left behind
+        run: |
+          main=$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" refs/heads/main | cut -f1)
+          echo "newest=$([ "$main" = "$COMMIT" ] && echo yes || echo no)" | tee -a "$GITHUB_OUTPUT"
+      - if: steps.newest.outputs.newest == 'yes'
+        run: |
+          docker build -f api/Dockerfile --build-arg COMMIT="$COMMIT" \
+            --label org.opencontainers.image.source="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" -t "$IMAGE" .
+          bash infra/check_image.sh "$IMAGE" "$COMMIT"
+      - if: steps.newest.outputs.newest == 'yes'
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$TOKEN"
+          docker push "$IMAGE"
+  api:
+    needs: image
+    # Skipped until the Azure setup in the README is done.
+    if: needs.image.outputs.newest == 'yes' && vars.AZURE_CLIENT_ID != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    permissions:
+      id-token: write
+    env:
+      API_URL: ${{ vars.API_URL }}
+    steps:
+      - uses: azure/login@514eba5804f0f7e4d1ff10eb33856fe14bc5f3f2 # v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - run: az containerapp update --name memory-map-api --resource-group rg-memory-map --image "$IMAGE" --output none
+      - name: Wait until the new version answers
+        run: |
+          for _ in $(seq 30); do
+            answer=$(curl -fs --max-time 10 "$API_URL/health" || true)
+            if [ "$answer" = "{\"commit\":\"$COMMIT\"}" ]; then exit 0; fi
+            sleep 10
+          done
+          echo "The new version did not answer. The site was not changed. Last answer: $answer"
+          exit 1
+  pages:
+    needs: api
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.COMMIT }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - run: npm ci --prefix web
+      - run: npm --prefix web run build
+        env:
+          BASE_PATH: /memory-map/
+          VITE_API_URL: ${{ vars.API_URL }}
+      - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
+        with:
+          path: web/dist
+      - id: deploy
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4

@@ -1,0 +1,24 @@
+name: Check API image
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: docker build -f api/Dockerfile --build-arg COMMIT="$GITHUB_SHA" -t memory-map-api .
+      - run: bash infra/check_image.sh memory-map-api "$GITHUB_SHA"
+  infra:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - run: uv run --no-project --python 3.12 --with pytest --with python-dotenv pytest infra
+      - run: az bicep build --file infra/main.bicep --stdout > /dev/null

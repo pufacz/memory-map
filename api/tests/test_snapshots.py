@@ -1,15 +1,19 @@
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
+from threading import Event
+from time import sleep
 
+import main
 import pytest
 from fastapi.testclient import TestClient
 from main import create_app
 from memory_media.photos import LocalStorage
 from memory_media.synthetic import draw_photo
 from snapshots import SnapshotConflict, SnapshotUnavailable
+from sqlalchemy import text
 
 BODY = dict(title="Mine", date="2025-05-04", latitude=52, longitude=21)
-FAILED = "Could not save. Nothing was changed. Try again."
+FAILED = "It is not clear if this was saved. Reload before you try again."
 MOVED = "The journal changed elsewhere. Try again."
 
 
@@ -191,3 +195,65 @@ def test_unclear_photo_save_keeps_the_file(start, shared):
         assert client.post(url, files=photo()).status_code == 503
     with start() as client:
         assert client.get(url).status_code == 200
+
+
+def test_many_requests_can_use_the_database_at_once(start):
+    """Requests wait for storage with an open connection. None may run out."""
+    with start() as client:
+        engine = client.app.state.engine
+        with ThreadPoolExecutor(1) as pool:
+            opening = pool.submit(lambda: [engine.connect() for _ in range(40)])
+            connections = opening.result(timeout=5)
+        for connection in connections:
+            assert connection.execute(text("select 1")).scalar() == 1
+            connection.close()
+
+
+def test_only_one_photo_is_decoded_at_a_time(start, monkeypatch):
+    """A decoded photo is large, and the container has little memory."""
+    busy, most = 0, 0
+
+    def slow(real):
+        def call(*args):
+            nonlocal busy, most
+            busy += 1
+            most = max(most, busy)
+            sleep(0.02)
+            try:
+                return real(*args)
+            finally:
+                busy -= 1
+
+        return call
+
+    for name in ("thumbnail", "validate"):
+        monkeypatch.setattr(main, name, slow(getattr(main, name)))
+    with start() as client:
+        made = [client.post("/memories", json=BODY).json()["id"] for _ in range(4)]
+        item = next(i for i in entries(client) if i["has_photo"])
+        preview = f"/memories/{item['id']}/photo/thumbnail/128"
+        jobs = [lambda: client.get(preview)] * 8 + [
+            lambda id=id: client.post(f"/memories/{id}/photo", files=photo())
+            for id in made
+        ]
+        with ThreadPoolExecutor(12) as pool:
+            codes = {job.result().status_code for job in [pool.submit(j) for j in jobs]}
+    assert codes == {200, 201} and most == 1
+
+
+def test_health_answers_while_all_workers_are_busy(start, monkeypatch):
+    """Azure restarts an app that does not answer its health check."""
+    release = Event()
+    monkeypatch.setattr(main, "thumbnail", lambda *_: release.wait(20) and b"x")
+    with start() as client:
+        item = next(i for i in entries(client) if i["has_photo"])
+        preview = f"/memories/{item['id']}/photo/thumbnail/128"
+        with ThreadPoolExecutor(61) as pool:
+            jobs = [pool.submit(client.get, preview) for _ in range(60)]
+            sleep(1)
+            try:
+                health = pool.submit(client.get, "/health").result(timeout=5)
+            finally:
+                release.set()
+            assert health.status_code == 200
+            assert {job.result().status_code for job in jobs} == {200}
