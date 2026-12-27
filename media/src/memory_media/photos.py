@@ -90,9 +90,10 @@ def clean(data: bytes) -> bytes:
     with decoded(data) as image:
         kind = image.format
         mode = "RGBA" if kind == "PNG" and image.has_transparency_data else "RGB"
-        pixels = image.convert(mode)
+        pixels = image if image.mode == mode else image.convert(mode)
         pixels.thumbnail((MAX_EDGE, MAX_EDGE), Image.Resampling.LANCZOS)
-        pixels.getexif()[274] = image.getexif().get(274, 1)
+        turn = image.getexif().get(274, 1)
+        pixels.getexif()[274] = turn
         ImageOps.exif_transpose(pixels, in_place=True)
         result = Image.new(mode, pixels.size)
         result.paste(pixels)
