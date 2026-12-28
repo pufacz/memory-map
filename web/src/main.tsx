@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Atlas } from './Atlas'
 import { api, coordinates, countLabel, displayDate, entryFields, SignInExpired, sorted, type Memory, type Point } from './memories'
@@ -17,6 +17,12 @@ function Fields({memory,today}: {memory?:Memory; today:string}) {
   </>
 }
 
+/** True when a field no longer has the value it was opened with. */
+function changed(form: HTMLFormElement | null) {
+  return form !== null && [...form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')]
+    .some(field => field.value !== field.defaultValue)
+}
+
 function App() {
   const [items,setItems] = useState<Memory[]>([])
   const [filter,setFilter] = useState('')
@@ -31,6 +37,7 @@ function App() {
   const [expired,setExpired] = useState(false)
   const [waking,setWaking] = useState(false)
   const [editing,setEditing] = useState(false)
+  const form = useRef<HTMLFormElement>(null)
 
   useEffect(() => {
     const timer = PUBLIC ? setTimeout(() => setWaking(true),2000) : undefined
@@ -46,28 +53,34 @@ function App() {
     if (expired) return onRenewed(() => {setExpired(false); setError('')})
   }, [expired])
 
+  /** Ask before a form with unsaved changes is closed. */
+  function mayClose() {
+    return !changed(form.current) || window.confirm('Discard your unsaved changes?')
+  }
+
   function leave() {
+    if (!mayClose()) return
     signOut()
     setCanEdit(false); setExpired(false); setError(''); setPin(undefined); setEditing(false)
   }
 
   function show(memory?:Memory) {
-    if (busy) return
+    if (busy || !mayClose()) return
     setError(''); setSelected(memory); setPin(undefined); setEditing(false)
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy) return
-    const form = new FormData(event.currentTarget)
-    const file = form.get('photo') as File
+    const values = new FormData(event.currentTarget)
+    const file = values.get('photo') as File
     if (file && file.size > 8388608) { setError('Choose a photo under 8 MiB.'); return }
     setBusy(true); setError(''); setExpired(false)
     let memory = selected
     try {
       if (pin) {
         memory = await api<Memory>('memories', { method:'POST', headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({...pin, ...entryFields(form)}) })
+          body:JSON.stringify({...pin, ...entryFields(values)}) })
         setFilter('')
       }
       if (memory && file?.size) {
@@ -91,11 +104,11 @@ function App() {
   async function saveEdit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy || !selected) return
-    const form = new FormData(event.currentTarget)
+    const values = new FormData(event.currentTarget)
     setBusy(true); setError(''); setExpired(false)
     try {
       const result = await api<Memory>('memories/' + selected.id, {method:'POST',
-        headers:{'Content-Type':'application/json'}, body:JSON.stringify(entryFields(form))})
+        headers:{'Content-Type':'application/json'}, body:JSON.stringify(entryFields(values))})
       setItems(previous => sorted(previous.map(m => m.id === result.id ? result : m)))
       if (!result.tags.includes(filter)) setFilter('')
       setSelected(result); setEditing(false)
@@ -170,13 +183,13 @@ function App() {
           {selected.has_photo && <img alt={'Photo for '+selected.title} src={photoUrl(selected.id)}/>}
           <p className="notes">{selected.notes}</p>
         </article>}
-        {canEdit && selected && editing && <form onSubmit={saveEdit} key={'edit-' + selected.id}>
+        {canEdit && selected && editing && <form ref={form} onSubmit={saveEdit} key={'edit-' + selected.id}>
           <h1>Edit memory</h1><p className="coords">{coordinates(selected)}</p>
           <Fields memory={selected} today={today}/>
           <button className="save" disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</button>
           <button type="button" className="cancel" disabled={busy} onClick={() => toggleEdit(false)}>Cancel</button>
         </form>}
-        {canEdit && !editing && (pin || (selected && !selected.has_photo)) && <form onSubmit={save} key={selected?.id ?? 'new'}>
+        {canEdit && !editing && (pin || (selected && !selected.has_photo)) && <form ref={form} onSubmit={save} key={selected?.id ?? 'new'}>
           {pin && <>
             <h1>New memory</h1><p className="coords">{coordinates(pin)}</p>
             <Fields today={today}/>
@@ -193,7 +206,8 @@ function App() {
       </div>
     </aside>
     <Atlas items={visible} selected={selected} pin={pin} canEdit={canEdit} onOpen={show} onPick={point => {
-      if (!busy && today) {setError(''); setSelected(undefined); setPin(point); setEditing(false)}
+      // Moving the pin of a new memory keeps its form, so there is nothing to ask.
+      if (!busy && today && (pin || mayClose())) {setError(''); setSelected(undefined); setPin(point); setEditing(false)}
     }}/>
   </main>
 }
