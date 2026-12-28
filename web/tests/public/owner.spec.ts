@@ -228,3 +228,70 @@ test('a half written new memory is kept until the owner agrees to discard it', a
   await expect(page.getByLabel('Title')).toHaveValue('Half written')
   expect(questions).toEqual(['Discard your unsaved changes?'])
 })
+
+const unloading: [string, (page:Page) => Promise<void>, string][] = [
+  ['an edited memory', openEdit, 'Edit memory'],
+  ['a new memory', pinCentre, 'New memory']
+]
+for (const [name,open,heading] of unloading) {
+  test('a reload asks before it loses the text of ' + name, async ({page}) => {
+    await fakeApi(page)
+    await page.goto('/memory-map/#token=abc')
+    await open(page)
+    await page.getByLabel('Notes').fill('Half written')
+    const dialogs: string[] = []
+    page.on('dialog',dialog => { dialogs.push(dialog.type()); return dialog.dismiss() })
+    // page.reload() would wait for a navigation that the dismissed dialog cancels.
+    await page.evaluate(() => location.reload())
+    await expect.poll(() => dialogs).toEqual(['beforeunload'])
+    await expect(page.getByRole('heading',{name:heading})).toBeVisible()
+    await expect(page.getByLabel('Notes')).toHaveValue('Half written')
+  })
+}
+
+const editing = (page:Page) => page.getByRole('heading',{name:'Edit memory'})
+const settled: [string, (page:Page) => Promise<void>][] = [
+  ['nothing was changed', async page => {
+    await expect(editing(page)).toBeVisible()
+  }],
+  ['the change was saved', async page => {
+    await page.getByLabel('Title').fill('Old harbour')
+    await save(page)
+    await expect(page.getByRole('heading',{name:'Old harbour'})).toBeVisible()
+  }],
+  ['the change was cancelled', async page => {
+    await page.getByLabel('Notes').fill('Half written')
+    await page.getByRole('button',{name:'Cancel'}).click()
+    await expect(editing(page)).toHaveCount(0)
+  }]
+]
+for (const [name,settle] of settled) {
+  test('a reload does not ask when ' + name, async ({page}) => {
+    await fakeApi(page)
+    await page.goto('/memory-map/#token=abc')
+    await openEdit(page)
+    await settle(page)
+    const dialogs: string[] = []
+    page.on('dialog',dialog => { dialogs.push(dialog.type()); return dialog.accept() })
+    await page.reload()
+    await expect(page.getByRole('heading',{name:'My memories'})).toBeVisible()
+    expect(dialogs).toEqual([])
+  })
+}
+
+test('the new sign-in link opens without a question about unsaved text', async ({page,context}) => {
+  const state = await fakeApi(page)
+  await context.route(API + '/auth/login',route => route.fulfill({contentType:'text/html',body:'<p>Sign-in stand-in</p>'}))
+  await page.goto('/memory-map/#token=old')
+  await openEdit(page)
+  await page.getByLabel('Notes').fill('Half written')
+  state.fail = {status:401,detail:'Sign in as the owner to change the journal'}
+  await save(page)
+  const dialogs: string[] = []
+  page.on('dialog',dialog => { dialogs.push(dialog.type()); return dialog.dismiss() })
+  const opened = page.waitForEvent('popup')
+  await page.getByRole('alert').getByRole('link',{name:'Sign in again'}).click()
+  await expect((await opened).getByText('Sign-in stand-in')).toBeVisible()
+  expect(dialogs).toEqual([])
+  await expect(page.getByLabel('Notes')).toHaveValue('Half written')
+})
