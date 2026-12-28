@@ -1,11 +1,21 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Atlas } from './Atlas'
-import { api, coordinates, countLabel, displayDate, parseTags, SignInExpired, sorted, type Memory, type Point } from './memories'
+import { api, coordinates, countLabel, displayDate, entryFields, SignInExpired, sorted, type Memory, type Point } from './memories'
 import { API, arrive, onRenewed, photoUrl, PROBLEMS, PUBLIC, signOut, token } from './session'
 import './style.css'
 
 const problem = arrive()
+
+function Fields({memory,today}: {memory?:Memory; today:string}) {
+  return <>
+    <label>Title<input name="title" placeholder="A moment to remember" maxLength={120} required pattern=".*\S.*" defaultValue={memory?.title}/></label>
+    <label>Date<input type="date" name="date" required defaultValue={memory?.date ?? today}/></label>
+    <label>Tags<input name="tags" placeholder="Travel, family, summer" aria-describedby="tag-help" defaultValue={memory?.tags.join(', ')}/></label>
+    <small id="tag-help">Separate tags with commas. Up to 32 characters each.</small>
+    <label>Notes<textarea name="notes" rows={4} maxLength={4000} placeholder="What happened here?" defaultValue={memory?.notes}/></label>
+  </>
+}
 
 function App() {
   const [items,setItems] = useState<Memory[]>([])
@@ -20,6 +30,7 @@ function App() {
   const [canEdit,setCanEdit] = useState(!PUBLIC || token() !== null)
   const [expired,setExpired] = useState(false)
   const [waking,setWaking] = useState(false)
+  const [editing,setEditing] = useState(false)
 
   useEffect(() => {
     const timer = PUBLIC ? setTimeout(() => setWaking(true),2000) : undefined
@@ -37,12 +48,12 @@ function App() {
 
   function leave() {
     signOut()
-    setCanEdit(false); setExpired(false); setError(''); setPin(undefined)
+    setCanEdit(false); setExpired(false); setError(''); setPin(undefined); setEditing(false)
   }
 
   function show(memory?:Memory) {
     if (busy) return
-    setError(''); setSelected(memory); setPin(undefined)
+    setError(''); setSelected(memory); setPin(undefined); setEditing(false)
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -55,13 +66,8 @@ function App() {
     let memory = selected
     try {
       if (pin) {
-        const tags = parseTags(String(form.get('tags') ?? ''))
-        if (tags.some(tag => [...tag].length > 32)) {
-          setError('Use at most 32 characters per tag.')
-          return
-        }
         memory = await api<Memory>('memories', { method:'POST', headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({...pin, tags, title:form.get('title'), date:form.get('date'), notes:form.get('notes')}) })
+          body:JSON.stringify({...pin, ...entryFields(form)}) })
         setFilter('')
       }
       if (memory && file?.size) {
@@ -82,6 +88,29 @@ function App() {
     }
   }
 
+  async function saveEdit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (busy || !selected) return
+    const form = new FormData(event.currentTarget)
+    setBusy(true); setError(''); setExpired(false)
+    try {
+      const result = await api<Memory>('memories/' + selected.id, {method:'POST',
+        headers:{'Content-Type':'application/json'}, body:JSON.stringify(entryFields(form))})
+      setItems(previous => sorted(previous.map(m => m.id === result.id ? result : m)))
+      if (!result.tags.includes(filter)) setFilter('')
+      setSelected(result); setEditing(false)
+    } catch (e) {
+      setExpired(e instanceof SignInExpired)
+      setError(e instanceof Error ? e.message : 'Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function toggleEdit(open: boolean) {
+    setError(''); setExpired(false); setEditing(open)
+  }
+
   async function remove(memory: Memory) {
     if (busy || !window.confirm(`Delete "${memory.title}"? This also deletes its photo.`)) return
     setBusy(true); setError(''); setExpired(false)
@@ -89,7 +118,7 @@ function App() {
       await api<void>('memories/' + memory.id, {method:'DELETE'})
       setItems(previous => previous.filter(m => m.id !== memory.id))
       if (!items.some(m => m.id !== memory.id && m.tags.includes(filter))) setFilter('')
-      setSelected(undefined)
+      setSelected(undefined); setEditing(false)
     } catch (e) {
       setExpired(e instanceof SignInExpired)
       setError(e instanceof Error ? e.message : 'Try again.')
@@ -132,7 +161,7 @@ function App() {
             <span><strong>{item.title}</strong><time>{displayDate(item.date)}</time></span>›
           </button>)}
         </>}
-        {selected && <article>
+        {selected && !editing && <article>
           <time>{displayDate(selected.date)}</time><h1>{selected.title}</h1>
           <p className="coords">{coordinates(selected)}</p>
           {selected.tags.length > 0 && <ul aria-label="Tags" className="tags">
@@ -141,25 +170,30 @@ function App() {
           {selected.has_photo && <img alt={'Photo for '+selected.title} src={photoUrl(selected.id)}/>}
           <p className="notes">{selected.notes}</p>
         </article>}
-        {canEdit && (pin || (selected && !selected.has_photo)) && <form onSubmit={save} key={selected?.id ?? 'new'}>
+        {canEdit && selected && editing && <form onSubmit={saveEdit} key={'edit-' + selected.id}>
+          <h1>Edit memory</h1><p className="coords">{coordinates(selected)}</p>
+          <Fields memory={selected} today={today}/>
+          <button className="save" disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</button>
+          <button type="button" className="cancel" disabled={busy} onClick={() => toggleEdit(false)}>Cancel</button>
+        </form>}
+        {canEdit && !editing && (pin || (selected && !selected.has_photo)) && <form onSubmit={save} key={selected?.id ?? 'new'}>
           {pin && <>
             <h1>New memory</h1><p className="coords">{coordinates(pin)}</p>
-            <label>Title<input name="title" placeholder="A moment to remember" maxLength={120} required pattern=".*\S.*"/></label>
-            <label>Date<input type="date" name="date" required defaultValue={today}/></label>
-            <label>Tags<input name="tags" placeholder="Travel, family, summer" aria-describedby="tag-help"/></label>
-            <small id="tag-help">Separate tags with commas. Up to 32 characters each.</small>
-            <label>Notes<textarea name="notes" rows={4} maxLength={4000} placeholder="What happened here?"/></label>
+            <Fields today={today}/>
           </>}
           <label>Photo<input type="file" name="photo" accept="image/png,image/jpeg" required={!pin}/></label>
           <small>Synthetic JPEG or PNG only · 8 MiB max<br/>{PUBLIC ? 'Hidden photo data is removed.' : 'This lab keeps original photo metadata.'}</small>
           <button className="save" disabled={busy}>{busy ? 'Saving…' : pin ? 'Save memory' : 'Attach photo'}</button>
         </form>}
-        {canEdit && selected && <button className="delete" disabled={busy} onClick={() => remove(selected)}>Delete</button>}
+        {canEdit && selected && !editing && <>
+          <button className="edit" disabled={busy} onClick={() => toggleEdit(true)}>Edit</button>
+          <button className="delete" disabled={busy} onClick={() => remove(selected)}>Delete</button>
+        </>}
         {PUBLIC && <footer>{canEdit ? <button disabled={busy} onClick={leave}>Sign out</button> : <a href={API + '/auth/login'}>Owner sign-in</a>}</footer>}
       </div>
     </aside>
     <Atlas items={visible} selected={selected} pin={pin} canEdit={canEdit} onOpen={show} onPick={point => {
-      if (!busy && today) {setError(''); setSelected(undefined); setPin(point)}
+      if (!busy && today) {setError(''); setSelected(undefined); setPin(point); setEditing(false)}
     }}/>
   </main>
 }

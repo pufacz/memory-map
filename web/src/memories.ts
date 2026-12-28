@@ -8,6 +8,13 @@ export function parseTags(text: string) {
   return [...new Set(tags)]
 }
 
+/** The text fields of the new and edit forms, ready to send. */
+export function entryFields(form: FormData) {
+  const tags = parseTags(String(form.get('tags') ?? ''))
+  if (tags.some(tag => [...tag].length > 32)) throw new Error('Use at most 32 characters per tag.')
+  return {title:form.get('title'), date:form.get('date'), notes:form.get('notes'), tags}
+}
+
 export function coordinates(point: Point) {
   const {latitude: lat, longitude: lng} = point
   return Math.abs(lat).toFixed(4) + '° ' + (lat < 0 ? 'S' : 'N') + '   ' +

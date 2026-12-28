@@ -22,7 +22,10 @@ input,textarea { display: block; width: 100%; margin-top: 5px; background: white
 :focus-visible { outline: 3px solid #bd4d2e; outline-offset: 2px }
 .save { border-radius: 10px; background: #185149; color: white; width: 100%; padding: 14px }
 .save:hover { background: #103833; color: white }
-.delete { margin-top: 24px; font-size: 14px; color: #a5311c }
+.edit,.delete { margin-top: 24px; font-size: 14px }
+.edit { margin-right: 24px }
+.delete { color: #a5311c }
+.cancel { display: block; margin: 14px auto 0; font-size: 14px }
 a { color: #185149 }
 footer { margin-top: 36px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 13px; color: #546962 }
 [role=alert] { color: #a5311c }
