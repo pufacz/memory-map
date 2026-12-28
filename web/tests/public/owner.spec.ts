@@ -174,3 +174,57 @@ test('signing out during an edit closes the form', async ({page}) => {
   await expect(page.getByRole('button',{name:'Edit',exact:true})).toHaveCount(0)
   await expect(page.getByRole('heading',{name:'Harbour'})).toBeVisible()
 })
+
+const pinCentre = (page:Page) => page.getByRole('button',{name:'Pin map centre'}).click()
+const leaving: [string, (page:Page) => Promise<void>, string][] = [
+  ['a map click', page => page.locator('.map').click({position:{x:80,y:200}}), 'New memory'],
+  ['Pin map centre', pinCentre, 'New memory'],
+  ['All memories', page => page.getByRole('button',{name:'All memories'}).click(), 'My memories'],
+  ['the pin of the entry', page => page.locator('.pin.active').click(), 'Harbour'],
+  ['Sign out', page => page.getByRole('button',{name:'Sign out'}).click(), 'Harbour']
+]
+for (const [name,leave,heading] of leaving) {
+  test('unsaved edits are lost through ' + name + ' only after a question', async ({page}) => {
+    await fakeApi(page)
+    await page.goto('/memory-map/#token=abc')
+    await openEdit(page)
+    await page.getByLabel('Notes').fill('Half written')
+    const questions: string[] = []
+    let accept = false
+    page.on('dialog',dialog => {
+      questions.push(dialog.message())
+      return accept ? dialog.accept() : dialog.dismiss()
+    })
+    await leave(page)
+    await expect(page.getByLabel('Notes')).toHaveValue('Half written')
+    expect(questions).toEqual(['Discard your unsaved changes?'])
+    accept = true
+    await leave(page)
+    await expect(page.getByRole('heading',{name:heading,exact:true})).toBeVisible()
+    await expect(page.getByRole('heading',{name:'Edit memory'})).toHaveCount(0)
+    expect(questions).toHaveLength(2)
+  })
+}
+
+test('an unchanged edit form closes without a question', async ({page}) => {
+  await fakeApi(page)
+  await page.goto('/memory-map/#token=abc')
+  await openEdit(page)
+  let asked = false
+  page.on('dialog',dialog => { asked = true; return dialog.dismiss() })
+  await pinCentre(page)
+  await expect(page.getByRole('heading',{name:'New memory'})).toBeVisible()
+  expect(asked).toBe(false)
+})
+
+test('a half written new memory is kept until the owner agrees to discard it', async ({page}) => {
+  await fakeApi(page)
+  await page.goto('/memory-map/#token=abc')
+  await pinCentre(page)
+  await page.getByLabel('Title').fill('Half written')
+  const questions: string[] = []
+  page.on('dialog',dialog => { questions.push(dialog.message()); return dialog.dismiss() })
+  await page.getByRole('button',{name:'All memories'}).click()
+  await expect(page.getByLabel('Title')).toHaveValue('Half written')
+  expect(questions).toEqual(['Discard your unsaved changes?'])
+})
