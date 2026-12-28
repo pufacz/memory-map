@@ -108,6 +108,16 @@ def test_owner_can_write(client):
     assert client.delete(url, headers=owner()).status_code == 204
 
 
+def test_only_the_owner_can_edit(client):
+    before = client.get("/memories").json()
+    url = f"/memories/{before[0]['id']}"
+    body = {"title": "Changed", "date": "2025-01-02"}
+    assert client.post(url, json=body).status_code == 401
+    assert client.get("/memories").json() == before
+    answer = client.post(url, json=body, headers=owner())
+    assert (answer.status_code, answer.json()["title"]) == (200, "Changed")
+
+
 @pytest.mark.parametrize(
     "header",
     [

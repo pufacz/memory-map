@@ -5,13 +5,13 @@ from sqlalchemy import JSON, Column, text
 from sqlmodel import Field, SQLModel
 
 
-class MemoryInput(SQLModel):
+class MemoryEdit(SQLModel):
+    """The text that the owner can change after a memory is saved."""
+
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
     title: str = Field(min_length=1, max_length=120)
     date: CalendarDate
     notes: str = Field(default="", max_length=4000)
-    latitude: float = Field(ge=-90, le=90)
-    longitude: float = Field(ge=-180, le=180)
     tags: list[str] = Field(
         default_factory=list,
         sa_column=Column(JSON, nullable=False, server_default=text("'[]'")),
@@ -24,6 +24,11 @@ class MemoryInput(SQLModel):
         if any(not value or len(value) > 32 for value in normalized):
             raise ValueError("Tags must contain 1 to 32 characters")
         return list(dict.fromkeys(normalized))
+
+
+class MemoryInput(MemoryEdit):
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
 
 
 class Memory(MemoryInput, table=True):
