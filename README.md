@@ -1,6 +1,6 @@
 # Memory Map
 
-A private, local map journal for synthetic data. Pick a point, enter a title, date and notes, then optionally attach one JPEG or PNG. The journal shows the latest 500 entries. A label above the list, such as "12 memories", counts the listed entries and follows the tag filter. A saved entry can receive a photo later. A failed upload leaves the entry available for retry. **Edit** changes the title, date, notes and tags of a saved entry. Its place and photo stay the same. The app asks before it closes a form with unsaved changes. **Delete** removes an entry and its photo after a question.
+A private, local map journal for synthetic data. Pick a point, enter a title, date and notes, then optionally attach one JPEG or PNG. The journal shows the latest 500 entries. A label above the list, such as "12 memories", counts the listed entries and follows the tag filter. A saved entry can receive a photo later. A failed upload leaves the entry available for retry. **Edit** changes the title, date, notes and tags of a saved entry. Its place and photo stay the same. The app asks before it closes a form with unsaved changes, and the browser asks before a reload or a closed tab loses them. **Delete** removes an entry and its photo after a question.
 
 ## Fixes and features since the baseline
 

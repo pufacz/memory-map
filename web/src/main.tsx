@@ -53,6 +53,13 @@ function App() {
     if (expired) return onRenewed(() => {setExpired(false); setError('')})
   }, [expired])
 
+  // Let the browser ask before a reload or closed tab loses unsaved changes.
+  useEffect(() => {
+    const ask = (event: BeforeUnloadEvent) => { if (changed(form.current)) event.preventDefault() }
+    window.addEventListener('beforeunload', ask)
+    return () => window.removeEventListener('beforeunload', ask)
+  }, [])
+
   /** Ask before a form with unsaved changes is closed. */
   function mayClose() {
     return !changed(form.current) || window.confirm('Discard your unsaved changes?')
