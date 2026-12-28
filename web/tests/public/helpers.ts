@@ -29,8 +29,12 @@ export async function fakeApi(page: Page) {
     }
     if (method === 'POST' && id) {
       const found = state.entries.find(e => e.id === id)!
-      found.has_photo = true
-      return route.fulfill({status:201,headers:cors,json:found})
+      if (path.endsWith('/photo')) {
+        found.has_photo = true
+        return route.fulfill({status:201,headers:cors,json:found})
+      }
+      Object.assign(found,request.postDataJSON())
+      return route.fulfill({status:200,headers:cors,json:found})
     }
     if (method === 'POST') {
       const made = {...request.postDataJSON(),id:3,has_photo:false}

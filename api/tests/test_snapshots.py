@@ -94,6 +94,16 @@ def test_entry_survives_a_new_container(start):
         assert client.get(url + "/photo").status_code == 200
 
 
+def test_edit_survives_a_new_container(start):
+    with start() as client:
+        url = f"/memories/{client.post('/memories', json=BODY).json()['id']}"
+        body = {"title": "Changed", "date": "2025-01-02", "tags": ["sea"]}
+        edited = client.post(url, json=body).json()
+    with start() as client:
+        assert client.get(url).json() == edited
+        assert edited["title"] == "Changed"
+
+
 def test_first_start_seeds_demo(start):
     with start() as client:
         first = entries(client)
@@ -125,7 +135,7 @@ def test_start_stops_when_storage_is_unreachable(start, shared):
     assert shared.version == 0
 
 
-@pytest.mark.parametrize("action", ["create", "attach", "delete"])
+@pytest.mark.parametrize("action", ["create", "attach", "edit", "delete"])
 def test_failed_save_changes_nothing(start, action):
     with start() as client:
         url = f"/memories/{client.post('/memories', json=BODY).json()['id']}"
@@ -135,6 +145,9 @@ def test_failed_save_changes_nothing(start, action):
         answer = {
             "create": lambda: client.post("/memories", json=BODY),
             "attach": lambda: client.post(url + "/photo", files=photo()),
+            "edit": lambda: client.post(
+                url, json={"title": "Changed", "date": "2025-01-02"}
+            ),
             "delete": lambda: client.delete(f"/memories/{with_photo['id']}"),
         }[action]()
         assert (answer.status_code, answer.json()) == (503, {"detail": FAILED})

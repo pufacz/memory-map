@@ -17,6 +17,7 @@ test('a visitor can look at everything and change nothing', async ({page}) => {
     await expect(page.getByRole('heading',{name})).toBeVisible()
     await expect(page.locator('form')).toHaveCount(0)
     await expect(page.getByRole('button',{name:'Delete'})).toHaveCount(0)
+    await expect(page.getByRole('button',{name:'Edit',exact:true})).toHaveCount(0)
     if (name === 'Harbour') await expect(page.locator('article img')).toHaveAttribute('src',API+'/memories/2/photo')
     await page.getByText('All memories',{exact:false}).click()
   }

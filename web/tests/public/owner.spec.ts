@@ -109,3 +109,68 @@ test('a failed save keeps the form and shows the reason', async ({page}) => {
   await expect(page.getByRole('alert')).toHaveText('It is not clear if this was saved. Reload before you try again.')
   await expect(page.getByLabel('Title')).toHaveValue('New bridge')
 })
+
+async function openEdit(page:Page) {
+  await page.locator('.row',{hasText:'Harbour'}).click()
+  await page.getByRole('button',{name:'Edit',exact:true}).click()
+}
+
+const save = (page:Page) => page.getByRole('button',{name:'Save changes'}).click()
+
+test('an edit sends only the text fields with the token', async ({page}) => {
+  const state = await fakeApi(page)
+  await page.goto('/memory-map/#token=abc')
+  await openEdit(page)
+  await page.getByLabel('Title').fill('Old harbour')
+  await save(page)
+  await expect(page.getByRole('heading',{name:'Old harbour'})).toBeVisible()
+  const writes = state.requests.filter(r => r.method() !== 'GET')
+  expect(writes.map(r => [r.method(),new URL(r.url()).pathname,r.headers().authorization])).toEqual([['POST','/memories/2','Bearer abc']])
+  expect(writes[0].postDataJSON()).toEqual({title:'Old harbour',date:'2025-05-17',notes:'Made up.',tags:['sea']})
+})
+
+test('a failed or expired edit keeps the typed values and can be sent again', async ({page,context}) => {
+  const state = await fakeApi(page)
+  await page.goto('/memory-map/#token=old')
+  await openEdit(page)
+  await page.getByLabel('Title').fill('Old harbour')
+  state.fail = {status:503,detail:'It is not clear if this was saved. Reload before you try again.'}
+  await save(page)
+  await expect(page.getByRole('alert')).toHaveText('It is not clear if this was saved. Reload before you try again.')
+  await expect(page.getByLabel('Title')).toHaveValue('Old harbour')
+  state.fail = {status:401,detail:'Sign in as the owner to change the journal'}
+  await save(page)
+  await expect(page.getByRole('alert')).toContainText('Your sign-in has expired.')
+  await expect(page.getByRole('alert')).not.toContainText('Photo not saved')
+  await expect(page.getByLabel('Title')).toHaveValue('Old harbour')
+  state.fail = undefined
+  const other = await context.newPage()
+  await fakeApi(other)
+  await other.goto('/memory-map/#token=new')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await save(page)
+  await expect(page.getByRole('heading',{name:'Old harbour'})).toBeVisible()
+  expect(state.requests.filter(r => r.method() === 'POST').map(r => r.headers().authorization)).toEqual(['Bearer old','Bearer old','Bearer new'])
+})
+
+test('removing the filtered tag clears the filter', async ({page}) => {
+  await fakeApi(page)
+  await page.goto('/memory-map/#token=abc')
+  await page.getByLabel('Filter by tag').selectOption('sea')
+  await openEdit(page)
+  await page.getByLabel('Tags').fill('city')
+  await save(page)
+  await page.getByText('All memories',{exact:false}).click()
+  await expect(page.getByLabel('Filter by tag')).toHaveValue('')
+  await expect(page.locator('.row',{hasText:'Harbour'})).toBeVisible()
+})
+
+test('signing out during an edit closes the form', async ({page}) => {
+  await fakeApi(page)
+  await page.goto('/memory-map/#token=abc')
+  await openEdit(page)
+  await page.getByRole('button',{name:'Sign out'}).click()
+  await expect(page.locator('form')).toHaveCount(0)
+  await expect(page.getByRole('button',{name:'Edit',exact:true})).toHaveCount(0)
+  await expect(page.getByRole('heading',{name:'Harbour'})).toBeVisible()
+})

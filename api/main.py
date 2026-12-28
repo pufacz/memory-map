@@ -26,7 +26,7 @@ from memory_media.photos import (
     thumbnail,
     validate,
 )
-from models import Memory, MemoryInput, MemoryView
+from models import Memory, MemoryEdit, MemoryInput, MemoryView
 from ports import Clock, Geocoder, LocalClock, OfflineGeocoder
 from settings import Settings, load_settings
 from snapshots import Keeper, SnapshotConflict, SnapshotStore, SnapshotUnavailable
@@ -167,6 +167,18 @@ def create_app(
     @app.get("/memories/{memory_id}")
     def detail(row: Memory = Depends(find)) -> MemoryView:
         return MemoryView.of(row)
+
+    # POST, because the cross-site rules in auth.py allow no PATCH or PUT.
+    @app.post("/memories/{memory_id}")
+    def edit(
+        memory_id: int, body: MemoryEdit, db: Session = Depends(session)
+    ) -> MemoryView:
+        with writing:
+            row = find(memory_id, db)
+            row.sqlmodel_update(body.model_dump(exclude_unset=True))
+            commit(db)
+            db.refresh(row)
+            return MemoryView.of(row)
 
     @app.delete("/memories/{memory_id}", status_code=204)
     def remove(memory_id: int, db: Session = Depends(session)) -> None:

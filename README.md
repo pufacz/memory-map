@@ -1,6 +1,6 @@
 # Memory Map
 
-A private, local map journal for synthetic data. Pick a point, enter a title, date and notes, then optionally attach one JPEG or PNG. The journal shows the latest 500 entries. A label above the list, such as "12 memories", counts the listed entries and follows the tag filter. A saved entry can receive a photo later. A failed upload leaves the entry available for retry. **Delete** removes an entry and its photo after a question.
+A private, local map journal for synthetic data. Pick a point, enter a title, date and notes, then optionally attach one JPEG or PNG. The journal shows the latest 500 entries. A label above the list, such as "12 memories", counts the listed entries and follows the tag filter. A saved entry can receive a photo later. A failed upload leaves the entry available for retry. **Edit** changes the title, date, notes and tags of a saved entry. Its place and photo stay the same. **Delete** removes an entry and its photo after a question.
 
 ## Fixes and features since the baseline
 
@@ -45,7 +45,7 @@ Use `make e2e` to regenerate the fixtures and run only Chromium on ports 4173 an
 
 ## Public mode
 
-Public mode is for a hosted demo with made-up entries. Everyone can read, and one GitHub user can add and delete after signing in. It is off unless `MEMORY_PUBLIC=1`. The API then refuses to start if any setting in [.env.example](.env.example) is missing.
+Public mode is for a hosted demo with made-up entries. Everyone can read, and one GitHub user can add, edit and delete after signing in. It is off unless `MEMORY_PUBLIC=1`. The API then refuses to start if any setting in [.env.example](.env.example) is missing.
 
 - **Sign-in:** the API sends the owner to GitHub, checks the numeric GitHub ID and gives the web app a token that is valid for 8 hours. The token stays in that browser tab. Every request that is not a read needs it.
 - **Storage:** the database is copied to Azure Blob Storage after each change, before the API answers. If the API cannot tell whether the copy arrived, it asks you to reload and check. Run only one copy of the API.
